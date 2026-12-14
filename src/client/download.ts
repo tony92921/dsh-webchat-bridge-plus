@@ -5,7 +5,7 @@
  * separators, control characters and reserved device names, so a user-chosen
  * archive title can never be interpreted as a path.
  *
- * @module dsh-chat-bridge/client/download
+ * @module dsh-webchat-bridge-plus/client/download
  */
 
 /**

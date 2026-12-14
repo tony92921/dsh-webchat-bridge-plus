@@ -15,7 +15,7 @@
  * of the concrete client class, so this file stays importable from tests
  * without React or a live plugin tree.
  *
- * @module dsh-chat-bridge/adapters/dsh-navigation
+ * @module dsh-webchat-bridge-plus/adapters/dsh-navigation
  */
 
 import type { CapabilityStatus, NavigationPort } from '../shared/contracts'

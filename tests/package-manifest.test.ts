@@ -5,7 +5,7 @@
  * root loader row, the client declaration, and the exports that point at real
  * built files. A packaging mistake here fails silently at install time, so it is
  * asserted here instead.
- * @module dsh-chat-bridge/tests/package-manifest
+ * @module dsh-webchat-bridge-plus/tests/package-manifest
  */
 
 import { existsSync, readFileSync } from 'node:fs'
@@ -41,7 +41,7 @@ const PATCH_PATH = join(ROOT, 'cordis.patch.yml')
 
 describe('package identity', () => {
   it('declares the package name, version, ESM shape and public release intent', () => {
-    expect(MANIFEST.name).toBe('dsh-chat-bridge')
+    expect(MANIFEST.name).toBe('dsh-webchat-bridge-plus')
     expect(MANIFEST.version).toBe(BRIDGE_BUILD)
     const lock = JSON.parse(readFileSync(join(ROOT, 'package-lock.json'), 'utf8'))
     expect(lock.version).toBe(MANIFEST.version)
@@ -57,8 +57,15 @@ describe('package identity', () => {
     // bundle the day the desktop app moved from 0.2.0-rc.2 to 0.2.1-rc.3: the
     // loader refuses a bundle whose requirement the running DSH does not satisfy,
     // and the refusal is invisible in the UI — the plugin is simply not there.
-    // The supported line is 0.2.x; 0.3 is a new contract and needs a real check.
-    expect(MANIFEST.engines?.dsh).toBe('>=0.2.1-rc.3 <0.3.0-0')
+    //
+    // The upper bound is the contract that the lower one cannot express. 0.2.x and
+    // 0.3.x are *both* inside this range on purpose: the source is compiled and
+    // tested against 0.3.0-rc.1 types, and the surfaces it uses (public slots,
+    // locale, the session/workspace controllers, the Remote protocol) kept their
+    // shape across that step, so one artifact genuinely serves both lines. Opening
+    // the bound to 0.4 is a claim about a contract nobody has compiled against
+    // yet, which is the mistake this assertion exists to catch.
+    expect(MANIFEST.engines?.dsh).toBe('>=0.2.1-rc.3 <0.4.0-0')
     expect(MANIFEST.engines?.dsh).not.toMatch(/^\d+\.\d+\.\d+/)
   })
 
@@ -84,10 +91,10 @@ describe('dsh manifest', () => {
   it('inserts one root loader row keyed by the bare package name', () => {
     const patch = readFileSync(PATCH_PATH, 'utf8')
     expect(patch).toContain('- insert:')
-    expect(patch).toMatch(/id:\s*dsh-chat-bridge/)
-    expect(patch).toMatch(/name:\s*dsh-chat-bridge/)
+    expect(patch).toMatch(/id:\s*dsh-webchat-bridge-plus/)
+    expect(patch).toMatch(/name:\s*dsh-webchat-bridge-plus/)
     // A subpath-only row would leave the client half unattached.
-    expect(patch).not.toMatch(/name:\s*dsh-chat-bridge\/client/)
+    expect(patch).not.toMatch(/name:\s*dsh-webchat-bridge-plus\/client/)
     expect((patch.match(/id:\s*\S+/g) ?? []).length).toBe(1)
   })
 

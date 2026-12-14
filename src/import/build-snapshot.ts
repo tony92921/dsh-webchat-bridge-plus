@@ -7,7 +7,7 @@
  * pair. The function is pure apart from id/time generation, so the import
  * wizard can build a preview without writing anything to storage.
  *
- * @module dsh-chat-bridge/import/build-snapshot
+ * @module dsh-webchat-bridge-plus/import/build-snapshot
  */
 
 import type {

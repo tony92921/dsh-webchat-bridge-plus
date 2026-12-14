@@ -14,8 +14,8 @@ export const DEEPSEEK_WEB_URL = 'https://chat.deepseek.com/'
 
 /** Route paths registered by the host half and called by the client half. */
 export const BROWSER_API = {
-  sessionRestore: '/api/dsh-chat-bridge/session/restore',
-  sessionSave: '/api/dsh-chat-bridge/session/save',
+  sessionRestore: '/api/dsh-webchat-bridge-plus/session/restore',
+  sessionSave: '/api/dsh-webchat-bridge-plus/session/save',
 } as const
 
 /** Only the official DeepSeek chat origin may load in the guest. */

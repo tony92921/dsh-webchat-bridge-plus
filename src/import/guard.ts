@@ -5,7 +5,7 @@
  * than coerced, unknown fields are reported instead of silently dropped, and
  * every failure carries the field path so the UI can point at the problem.
  *
- * @module dsh-chat-bridge/import/guard
+ * @module dsh-webchat-bridge-plus/import/guard
  */
 
 import { errCode, ok, type Result } from '../shared/errors'

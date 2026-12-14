@@ -69,7 +69,7 @@ case "$action" in
     printf '%s\n' '聊天区插件已安装。重新打开 DeepSeek Harness 后使用。'
     ;;
   remove)
-    "$cli" plugin --profile desktop remove dsh-chat-bridge
+    "$cli" plugin --profile desktop remove dsh-webchat-bridge-plus
     printf '%s\n' '插件已卸载。本地档案和已导入的工作会话不会由此脚本删除。'
     ;;
   list) "$cli" plugin --profile desktop list ;;

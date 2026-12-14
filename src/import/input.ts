@@ -6,7 +6,7 @@
  * an oversized input is refused rather than truncated, and a caller that skips
  * one check is still caught by the other.
  *
- * @module dsh-chat-bridge/import/input
+ * @module dsh-webchat-bridge-plus/import/input
  */
 
 import type { ManualFormat } from '../shared/contracts'

@@ -1,7 +1,7 @@
-# Bundle patch contributed by the dsh-chat-bridge package.
+# Bundle patch contributed by the dsh-webchat-bridge-plus package.
 #
 # One root row, keyed by the *bare package name*: the Loader row id and the
-# `name` are both `dsh-chat-bridge`, which is what lets the client module
+# `name` are both `dsh-webchat-bridge-plus`, which is what lets the client module
 # system attach this package's `./client` bundle to the row. Splitting the
 # package across several rows would keep the client half on whichever row
 # carries the bare name, so the basic stage contributes exactly one.
@@ -9,6 +9,11 @@
 # The Host half (`lib/index.js`) registers the native-history Remote service;
 # the browser half (`lib/client.js`) mounts its descriptor and contributes the
 # chat panel plus the sidebar entry.
+#
+# The row id is the package name, so a profile that still lists the old
+# `dsh-chat-bridge` row keeps working only through the storage migration in
+# `src/storage/legacy-rename.ts`; the row itself must be replaced, which the
+# install instructions do by swapping the dependency specifier.
 - insert:
-    - id: dsh-chat-bridge
-      name: dsh-chat-bridge
+    - id: dsh-webchat-bridge-plus
+      name: dsh-webchat-bridge-plus

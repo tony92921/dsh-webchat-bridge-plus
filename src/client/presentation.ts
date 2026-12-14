@@ -3,7 +3,7 @@
  * labels, and number formatting. Keeping them out of the components means both
  * dictionaries stay the single source of user-visible copy.
  *
- * @module dsh-chat-bridge/client/presentation
+ * @module dsh-webchat-bridge-plus/client/presentation
  */
 
 import type { ArchiveSummary, CapabilityStatus, Completeness, ManualFormat, SourceKind } from '../shared/contracts'

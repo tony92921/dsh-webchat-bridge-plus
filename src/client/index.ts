@@ -1,9 +1,9 @@
 /**
- * Client half of `dsh-chat-bridge`: the plugin body the DSH web shell loads
+ * Client half of `dsh-webchat-bridge-plus`: the plugin body the DSH web shell loads
  * lazily from `lib/client.js`.
  *
  * What it contributes through public slots:
- *  - a keyed entry in the `main` slot (`dsh-chat-bridge`) holding the chat panel;
+ *  - a keyed entry in the `main` slot (`dsh-webchat-bridge-plus`) holding the chat panel;
  *  - one resident mode switch aligned across the Chat and Conversation panels;
  *  - its own locale namespace and a single plugin-owned stylesheet.
  *
@@ -17,7 +17,7 @@
  * additionally loads the layout, sidebar and locale bundles first through
  * `dsh.client.inject` in `package.json`.
  *
- * @module dsh-chat-bridge/client
+ * @module dsh-webchat-bridge-plus/client
  */
 
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
@@ -25,8 +25,8 @@ import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 // Type-only: `ctx.slots` and the slot component prop types.
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
-// Type-only: `ctx.layout`, the `main` keyed slot, and the `MainPanelId` brand.
-import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
+// Type-only: `ctx.layout` and the `main` keyed slot.
+import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 // Type-only: the `sidebar.footer.action` slot declaration and its owner props.
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
 import { createDshNavigationPort } from '../adapters/dsh-navigation'
@@ -41,15 +41,16 @@ import type {} from '@deepseek-ai/dsh-api-gateway/client'
 import { HISTORY_NAMESPACE, HISTORY_REMOTE, type HistoryRemote } from '../shared/history-rpc'
 import { openArchiveRepository } from '../storage/indexeddb-repository'
 import { createTransferPreferenceStore } from '../storage/transfer-preferences'
+import { migrateLegacyNames } from '../storage/legacy-rename'
 import { ChatBridgePanel, type ChatBridgePanelFace } from './components/ChatBridgePanel'
 import { downloadTextFile } from './download'
 import { DICTIONARIES, NS } from './locales'
 import { ChatBridgeController, defaultRequestId } from './state/controller'
 import { installStyles } from './styles/install'
 import { installDesktopLayout } from './desktop-layout'
+import { PANEL_ID } from './panel-id'
 
-/** Main-panel id; deliberately not the reserved `conversation` key. */
-export const PANEL_ID = 'dsh-chat-bridge' as MainPanelId
+export { PANEL_ID }
 
 /** Cordis services required before this plugin may activate. */
 export const inject = ['slots', 'locale', 'layout', 'sessions', 'workspaces', 'conversation', 'uiWorkspace', 'remote']
@@ -59,9 +60,14 @@ export const inject = ['slots', 'locale', 'layout', 'sessions', 'workspaces', 'c
  * @param ctx - the browser plugin context.
  */
 export async function apply(ctx: ClientContext): Promise<void> {
+  // Adopt anything the previous package name left behind before the panel reads
+  // storage: a reader who upgrades must find their archives and remembered
+  // capture policy, not an empty install. Failures are reported and ignored —
+  // an incomplete migration must not keep the panel from opening.
+  await migrateLegacyNames()
   await ctx.remote.$mount(HISTORY_REMOTE)
-  ctx.effect(() => ctx.locale.register(NS, DICTIONARIES), 'dsh-chat-bridge: dictionaries')
-  ctx.effect(() => installStyles(), 'dsh-chat-bridge: stylesheet')
+  ctx.effect(() => ctx.locale.register(NS, DICTIONARIES), 'dsh-webchat-bridge-plus: dictionaries')
+  ctx.effect(() => installStyles(), 'dsh-webchat-bridge-plus: stylesheet')
 
   const carrier = createDesktopWebCarrier()
   const translate = ctx.locale.bind(NS)
@@ -93,8 +99,8 @@ export async function apply(ctx: ClientContext): Promise<void> {
     now: () => new Date(),
     newRequestId: defaultRequestId,
   })
-  ctx.effect(() => () => { controller.dispose() }, 'dsh-chat-bridge: controller')
-  ctx.effect(() => installDesktopLayout(ctx, controller, carrier), 'dsh-chat-bridge: desktop chrome')
+  ctx.effect(() => () => { controller.dispose() }, 'dsh-webchat-bridge-plus: controller')
+  ctx.effect(() => installDesktopLayout(ctx, controller, carrier), 'dsh-webchat-bridge-plus: desktop chrome')
 
   // `slots.inject` waits for the parent's declaration, so activation order
   // between this plugin and the layout/sidebar shells does not matter.

@@ -1,6 +1,6 @@
 # 数据与接口合同
 
-本文件描述 `dsh-chat-bridge` `1.0.20` 的现行及兼容历史合同：档案 schema、结果与错误码、限额、摘要规则、导出格式，以及 Port 的输入、结果与释放规则。第 14–24 节按版本记录演进；旧草稿语义只供兼容参考，现行原生历史导入以第 16–24 节为准，网页列表以第 25 节为准。它是**本插件自己定义的业务接口**说明，不是 DSH SDK 文档。手动档案继续使用 v1；网页采集使用新增 v2，见第 14 节。实机验证状态见 INTEGRATION.md。
+本文件描述 `dsh-webchat-bridge-plus` `1.0.20` 的现行及兼容历史合同：档案 schema、结果与错误码、限额、摘要规则、导出格式，以及 Port 的输入、结果与释放规则。第 14–24 节按版本记录演进；旧草稿语义只供兼容参考，现行原生历史导入以第 16–24 节为准，网页列表以第 25 节为准。它是**本插件自己定义的业务接口**说明，不是 DSH SDK 文档。手动档案继续使用 v1；网页采集使用新增 v2，见第 14 节。实机验证状态见 INTEGRATION.md。
 
 对应代码：`src/shared/contracts.ts`、`src/shared/errors.ts`、`src/shared/limits.ts`、`src/import/*`、`src/storage/*`、`src/adapters/*`。
 
@@ -119,7 +119,7 @@ interface ArchiveError {
 
 ---
 
-## 5. 手动历史格式 v1（`dsh-chat-bridge.manual-history`）
+## 5. 手动历史格式 v1（`dsh-webchat-bridge-plus.manual-history`）
 
 示例见 `fixtures/manual-history.v1.json`，字段说明见 `fixtures/README.md`。要点：
 
@@ -165,7 +165,7 @@ interface ArchiveRepository {
 
 - `ArchiveSummary` 只含列表字段与统计，**不含正文**。
 - 搜索只匹配标题；列表按 `updatedAt` 倒序，同一时间按 `archiveId` 升序稳定排序。
-- 生产实现：`IndexedDbArchiveRepository`，数据库 `dsh-chat-bridge.archives.v1`，两个对象仓库（`summaries` 仅列表投影 + 唯一 `fingerprint` 索引；`archives` 完整快照），同事务写入。
+- 生产实现：`IndexedDbArchiveRepository`，数据库 `dsh-webchat-bridge-plus.archives.v1`，两个对象仓库（`summaries` 仅列表投影 + 唯一 `fingerprint` 索引；`archives` 完整快照），同事务写入。
 - 唯一索引是去重的数据库级保证；并发写入由 `ConstraintError` 兜底，回读既有记录并返回 `duplicate: true`。
 - 标题编辑只改 `title` 与 `updatedAt`，不动原始内容与摘要。
 - 损坏或未知版本记录**不自动删除**：`get()` 报 `ARCHIVE_CORRUPTED`，`list()` 把它显示为 `status: 'corrupted'` 条目，其余档案保持可用。
@@ -179,7 +179,7 @@ interface ArchiveRepository {
 两种导出，含义不同：
 
 1. **原文导出**：内容就是 `original.text`，逐字节一致；扩展名随原始格式（`.json` / `.txt` / `.md`）。
-2. **完整档案导出**：`{ "format": "dsh-chat-bridge.archive", "schemaVersion": 1 | 2, "snapshot": ChatSnapshot }`，版本必须与 snapshot 一致，受 64 MiB 上限约束。
+2. **完整档案导出**：`{ "format": "dsh-webchat-bridge-plus.archive", "schemaVersion": 1 | 2, "snapshot": ChatSnapshot }`，版本必须与 snapshot 一致，受 64 MiB 上限约束。
 
 重新导入档案时：
 
@@ -200,7 +200,7 @@ interface ArchiveRepository {
 
 | | |
 | --- | --- |
-| 基础实现 | `src/adapters/dsh-navigation.ts`：`ctx.layout.selectPanel('dsh-chat-bridge')` / `selectPanel(null)` |
+| 基础实现 | `src/adapters/dsh-navigation.ts`：`ctx.layout.selectPanel('dsh-webchat-bridge-plus')` / `selectPanel(null)` |
 | 输入 | 无 |
 | 结果 | `Result<undefined>`；布局服务缺失或拒绝时 `NAVIGATION_UNAVAILABLE`（不抛异常） |
 | 释放 | `dispose()` 后所有调用返回 `NAVIGATION_UNAVAILABLE` |
@@ -214,7 +214,7 @@ interface ArchiveRepository {
 | 输入 | `WebCarrierTarget { url?, conversationId? }`；URL 默认官方根页面；单独 conversationId 不拼接猜测路由 |
 | 结果 | `open()` 的成功只表示已接受导航；加载成功/错误通过 `PresentedWebCarrier` 状态观察（guest 元素事件镜像） |
 | 限制 | 只接受精确 `https://chat.deepseek.com` origin，无 URL 凭据；仅在用户触发时按第 14、15 节读取 DOM，不读取 Cookie 或 token |
-| 存储 | 登录态存于宿主会话快照（`~/.dsh/dsh-chat-bridge/session.json`，0600 原子替换，另存一代 `session.json.bak`）+ 壳层 guest partition（进程级，跨重启不保留），跨 DSH 重启复用；写回是否成功只看 storage 那一半的计数，未写回快照前、以及停在站点登录页时都不保存，面板不缓存任何凭据 |
+| 存储 | 登录态存于宿主会话快照（`~/.dsh/dsh-webchat-bridge-plus/session.json`，0600 原子替换，另存一代 `session.json.bak`）+ 壳层 guest partition（进程级，跨重启不保留），跨 DSH 重启复用；写回是否成功只看 storage 那一半的计数，未写回快照前、以及停在站点登录页时都不保存，面板不缓存任何凭据 |
 | 释放 | `mount()` 返回清理函数；卸载只隐藏容器，guest 与登录态保持存活；`dispose()` 幂等，取消进行中的读取 |
 | 退路 | pending 实现仍返回 `WEB_CARRIER_NOT_IMPLEMENTED`；壳层无 `dshDesktop.browser` 桥或未批准附加时返回 `DESKTOP_REQUIRED` / `WEB_LOAD_FAILED` |
 
@@ -239,8 +239,8 @@ interface ArchiveRepository {
 ### 原生工作收据与失败重试
 
 - `WorkImportReceipt` v1 保存 `requestId / sourceArchiveId / sourceFingerprint / workspaceId / nativeSessionId / importedAt / importedRange: 'full' / transferMode: 'quoted-draft'`，无正文和凭据。
-- 数据库 `dsh-chat-bridge.work-imports.v1`，`receipts` store 以请求 ID 为键；存储不可用即失败，不回退内存成功。
-- 会话 ID 为 `session-dsh-chat-bridge-<requestId>`；同次请求在失败重试时复用。开始 commit 后不能改工作区；换目标需关闭并新建预览，可能保留原半完成会话。
+- 数据库 `dsh-webchat-bridge-plus.work-imports.v1`，`receipts` store 以请求 ID 为键；存储不可用即失败，不回退内存成功。
+- 会话 ID 为 `session-dsh-webchat-bridge-plus-<requestId>`；同次请求在失败重试时复用。开始 commit 后不能改工作区；换目标需关闭并新建预览，可能保留原半完成会话。
 - 原生 draft mirror 的基线键 `dsh.conversation.<sessionId>` **只读**核对；写入由 DSH 自身完成。核对失败不产生成功收据。
 - JSON 引用资料保留全部结构化历史或完整 source-text；原始导出格式继续保存在档案。尖括号及原生 editor 的占位字符转为 JSON Unicode 转义，解码值不变，避免内容破坏引用边界或被占位清理删除。
 - 草稿引用提示不等于安全策略；转工作后的工具权限由原生工作会话控制，用户的新工作任务才是当前授权。
@@ -268,7 +268,7 @@ interface ArchiveRepository {
 - 侧栏 footer 包含完整本地档案投影、导入入口与管理入口；管理窗口里的搜索只过滤管理列表。折叠侧栏保留带无障碍名称的管理图标。
 - `archiveDialog: 'list' | 'detail'` 是插件生命周期内的临时 UI 状态，不写入档案 schema。详情、重命名和删除确认依次呈现，不叠加多个档案对话框。
 - 关闭管理不卸载网页；手动导入确认后可打开已保存档案详情。关闭导入期间的异步保存不会强制复活详情窗口。
-- 工作会话的聊天入口注册到公共 `conversation.session.header.utilities` list，ID 为 `dsh-chat-bridge-work-modes`，生命周期由 slots 管理；不替换原生标题栏。
+- 工作会话的聊天入口注册到公共 `conversation.session.header.utilities` list，ID 为 `dsh-webchat-bridge-plus-work-modes`，生命周期由 slots 管理；不替换原生标题栏。
 - 空白工作页滑块使用 `data-content-phase="hero"`（skeleton 呈现阶段，不能写业务阶段 blank）。两种工作入口都只调用导航，不改变工作会话身份、草稿、历史、额度或权限，不自动转存工作历史到网页。
 
 ## 14. 当前网页采集合同（alpha.3）
@@ -279,7 +279,7 @@ interface ArchiveRepository {
 - 适配器基于官方公开前端脚本的渲染代码，限定 `main.6fca03582d.js`。网址、版本、角色结构、正文和代码异常时拒绝采集。生成/加载控制、未发送草稿、两次内容差异、导航、关闭和 600 秒超时（滚动通读占主要耗时）都有明确停止路径。
 - alpha.3 用户必须在原文预览勾选范围确认，才能保存；alpha.4 增加第 15 节的显式持久快捷选择。核对模式取消前不写数据库、不创建工作会话。保存中按钮禁用，导航离开可能保留已完成写入的本地档案，但晚到完成不强制开启工作窗口。
 - 网页快照写 `ChatSnapshot.schemaVersion: 2`：其余顶层字段与 v1 相同；`source.kind: 'web-dom'`、`source.url` 必需，`source.capture` 必需 `{ adapter, scope, capturedAt }`；不设置 `fileName` 或 `conversationId`。`history` 必须为消息形态、`partial`，`original.format` 必须为 JSON。
-- `original.text` 是固定序列化的 `{ format: 'dsh-chat-bridge.web-capture', schemaVersion: 1, capture }`。它是采集时的文字快照，不是网站原始 HTML/Markdown，也不含本地时钟；沿用现有 format + 原文摘要算法，使同内容重复读取能去重。规范化消息及来源 URL/adapter/scope 必须与该 JSON 重建结果一致，存储与重导入均核验。
+- `original.text` 是固定序列化的 `{ format: 'dsh-webchat-bridge-plus.web-capture', schemaVersion: 1, capture }`。它是采集时的文字快照，不是网站原始 HTML/Markdown，也不含本地时钟；沿用现有 format + 原文摘要算法，使同内容重复读取能去重。规范化消息及来源 URL/adapter/scope 必须与该 JSON 重建结果一致，存储与重导入均核验。
 - v1 手动记录和其原文不迁移、不重写。数据库/store 结构不变，新 reader 接受 v1/v2；完整导出 wrapper 版本与 snapshot 对齐。旧版拒绝 v2 完整导出；降级不应删除显示为不可读的网页记录。网页原文 JSON 用于备份，重新导入使用完整档案 JSON。
 - 先保存来源档案，再复用现有 `prepare/commit`。收据 `importedRange: 'full'` 表示已确认的本地快照全部进入草稿，不能解释为服务端全量历史。工作预览继续显示 partial、容量未估算和附件/隐藏内容缺口。
 - 新错误码：`WEB_CAPTURE_UNAVAILABLE / UNSUPPORTED / EMPTY / BUSY / DRAFT_PRESENT / CHANGED / CANCELED`（均带 `WEB_CAPTURE_` 前缀）。另沿用 `INPUT_TOO_LARGE` 等校验错误。错误不含正文、凭据或原始返回值。
@@ -287,7 +287,7 @@ interface ArchiveRepository {
 
 ## 15. 记住工作区与快捷转换（alpha.4）
 
-- 主界面 localStorage 独立键 `dsh-chat-bridge.transfer-preferences.v1`，结构为 `{ schemaVersion: 1, policy: 'rendered-quoted-v1', workspaceId: string, quickEnabled: boolean }`。严格检查键/版本/类型/ID 长度，损坏或未支持值不启用快捷；不读写网页存储，不保存正文/账号/凭据。
+- 主界面 localStorage 独立键 `dsh-webchat-bridge-plus.transfer-preferences.v1`，结构为 `{ schemaVersion: 1, policy: 'rendered-quoted-v1', workspaceId: string, quickEnabled: boolean }`。严格检查键/版本/类型/ID 长度，损坏或未支持值不启用快捷；不读写网页存储，不保存正文/账号/凭据。
 - 首次无记录则不开启快捷。核对模式一个窗口选择工作区、确认已渲染范围与未估算上下文，才可以保存来源并自动走 native prepare/commit；可选择交接成功后记住并开启快捷。不再二次询问同一决定。
 - 快捷模式每次重新读设置、从已有 workspace registry 确认 ID，在成功读取/校验页面后按已接受策略自动存档并创建引用草稿。每次仍由用户点击触发；模式滑块只导航，没有自动发送/同步。顶部持续显示 partial 范围提醒，保留逐次预览入口。**转换设置按钮已按用户要求从网页聊天区上方移除**：现在没有任何界面入口能开启或关闭快捷模式，也没法改记住的目标工作区；已存下的 `quickEnabled` 会继续生效（点击即一键转换）而无法从界面关掉。核对对话框仍自带工作区选择，逐次转换不受影响。用户明确表示**不需要一键转换**，因此没有再补替代开关；快捷模式链路只是休眠、未删除，恢复入口前应先确认。
 - 已移除的目标或列表不可用不改投其他工作区，不继承范围/上下文确认；停在核对或错误界面。换目标取消快捷勾选，用户需再次开启。native commit 继续再核对真实 registry 与来源摘要。
@@ -303,9 +303,9 @@ interface ArchiveRepository {
 - WorkImportRequest/Preview 保持 v1，acceptUnestimatedContext 现指将全文存入原生上下文；预览范围不变。
 - 新 Host Remote namespace dshChatBridge、service dshChatBridgeHistory、method importHistory。严格 Typert codec 参数为 requestId/workspaceId/acceptUnestimatedContext:true/snapshot，限额沿用 64 MiB 档案、5 MiB original、5000 消息；JSON 结构、来源版本、正文、指纹均独立验证。
 - Client Remote 返回 RemoteResult<Result<WorkImportReceipt>>，不能把外层成功当作业务成功。承载失败与域失败分别映射，错误不含用户正文。
-- 只创建 ID `session-<requestId>` 的新 Agent；已存在时必须核对摘要、来源标记、cwd，不能写入任意既有 Session。快照创建前全部验证，标准 seed 创建 native driver，不在活跃 driver 上临时插入 turn。**该 ID 形状是互操作合同，不是命名偏好**：按 ID 寻址会话的同类插件校验 `^(session-)?<uuid>$`，品牌前缀（早前的 `session-dsh-chat-bridge-history-<requestId>`）不匹配，导致对导入会话的每次删除请求都返回裸 `invalid`（界面显示「请求无效，请刷新后重试」），而会话本身完全正常。uuid 必须保持首位且不被改写；`tests/history-service.test.ts` 用同类插件的实际正则钉住这一约定。
+- 只创建 ID `session-<requestId>` 的新 Agent；已存在时必须核对摘要、来源标记、cwd，不能写入任意既有 Session。快照创建前全部验证，标准 seed 创建 native driver，不在活跃 driver 上临时插入 turn。**该 ID 形状是互操作合同，不是命名偏好**：按 ID 寻址会话的同类插件校验 `^(session-)?<uuid>$`，品牌前缀（早前的 `session-dsh-webchat-bridge-plus-history-<requestId>`）不匹配，导致对导入会话的每次删除请求都返回裸 `invalid`（界面显示「请求无效，请刷新后重试」），而会话本身完全正常。uuid 必须保持首位且不被改写；`tests/history-service.test.ts` 用同类插件的实际正则钉住这一约定。
 - 当前 seed 顺序见第 19 节，修正旧版空 system head 位于步骤之外的问题。**导入按问答对拆成多轮**：turn 1 只持有 system head 与 `HISTORY_SOURCE` 引用标记（该标记逐字节不变，`existingReceipt` 的核对语义不受影响），此后每个「提问＋回答」对各自占一轮并从 turn 2 起闭合。这不是排版偏好而是互操作合同：整轮删除拒绝持有 system prompt head 的轮次，而 surface 首节点正是该 head；整份历史若同在 turn 1，该拒绝即覆盖全部导入行，`turnableSeqs()` 返回空，界面不出现「删除本轮」，用户只能逐行删除。以提问结尾的捕捉历史必须闭合该轮，开放轮会让 `isBusy()` 持续为真并挡住同类插件的删除。`history.kind === 'source-text'` 无问答结构可拆，仍为单轮；既有导入会话不追溯改写，本合同只约束新导入。
-- 用户上下文 source.kind=dsh-chat-bridge-history，form=snapshot；sections 是可读原问答，snapshot 保存完整档案，transfer 保存收据与完整规范化请求 SHA256。模型 content 为完整带角色的引用 JSON，不追加“我的工作任务”尾巴。输入不写入，不提交。
+- 用户上下文 source.kind=dsh-webchat-bridge-plus-history，form=snapshot；sections 是可读原问答，snapshot 保存完整档案，transfer 保存收据与完整规范化请求 SHA256。模型 content 为完整带角色的引用 JSON，不追加“我的工作任务”尾巴。输入不写入，不提交。
 - 源文仍为外部引用，不能当成新任务授权。所有原始正文及完整性保留；附件元数据不代表内容已读取。
 - 新收据 v1 transferMode=imported-context；旧 quoted-draft 仍按旧前缀读取。full 仅指本地档案的全部记录，网页仍 partial。
 - 成功门槛：workspace attach、标题、Session flush 返回有效 checkpoint，然后 persistence.open(read).read 的源快照与模型 content 与输入一致。原生正文不依赖本地 IDB，IDB 收据仅关联。不直接修改宿主文件或配置。
@@ -424,13 +424,13 @@ interface ArchiveRepository {
 - 侧栏 footer action 槽不再注册（聊天区入口与档案列表此前已随用户要求移除）；顶部模式切换删除后 `desktop-layout` 只保留侧栏下拉、新会话拦截与 capability 约束。释放路径相应精简，无新增持久化或迁移。
 ## 27. v1.0.0 原生浏览器 guest（webview 面板）
 
-- 面板载体从「宿主持久浏览器 + JPEG 帧流 + 输入转发」改为「壳层原生浏览器 guest」：渲染侧（`src/adapters/native-guest.ts`）经 `globalThis.dshDesktop.browser.acquire('dsh-chat-bridge')`（protocolVersion 1）取得租约与分区，在文档根固定容器挂载真实 `<webview>`（`name=lease`、`partition` 匹配 `/^dsh-sidebar-browser-[0-9a-f-]{8,}$/`、`src=about:blank#lease`、净化版 Chrome UA，不暴露 `electron` token），`dom-ready` 后 `loadURL` 官方根页面；guest 真实接收输入（中文 IME 直接生效）并渲染真实页面，面板因此清晰无锯齿。
+- 面板载体从「宿主持久浏览器 + JPEG 帧流 + 输入转发」改为「壳层原生浏览器 guest」：渲染侧（`src/adapters/native-guest.ts`）经 `globalThis.dshDesktop.browser.acquire('dsh-webchat-bridge-plus')`（protocolVersion 1）取得租约与分区，在文档根固定容器挂载真实 `<webview>`（`name=lease`、`partition` 匹配 `/^dsh-sidebar-browser-[0-9a-f-]{8,}$/`、`src=about:blank#lease`、净化版 Chrome UA，不暴露 `electron` token），`dom-ready` 后 `loadURL` 官方根页面；guest 真实接收输入（中文 IME 直接生效）并渲染真实页面，面板因此清晰无锯齿。
 - 状态与读取全部在渲染侧：插件宿主运行在 DSH 的 utility process（Electron 主进程的子 Node 进程），其中 `require('electron')` 为 `MODULE_NOT_FOUND`、`import('electron')` 只解析到空壳，**没有任何 Electron 主进程能力**，因此无法解析 guest 的 `webContents`。`<webview>` 元素本身即唯一通道：`did-start-navigation / did-navigate / did-navigate-in-page / did-finish-load / page-title-updated / did-fail-load / render-process-gone / destroyed` 事件驱动 `GuestSnapshot`（`idle/starting/loading/ready/error`、`url`、`title`、`rawUrl`、`revision`、`restoredEntries`、`restoreFailed`、`needsLogin`），面板经 `carrier.subscribe()` 镜像；DOM 阅读器（第 26 节脚本）经 `element.executeJavaScript` 执行，采集/历史各一次调用返回页面自身包络，载体直接校验该包络（不再有两层宿主包络）。
 - 面板装载不等于重新开始：**重挂载仍存活的 guest 不产生任何导航**，所以 `mount()` 只对尚未附加的 guest 报 `starting`，已附加时立即用元素自报状态（`getURL()` / `isLoading()` / `getTitle()`）校对；面板打开期间每 1s 再校对一次，作为“壳层或页面没有投递导航事件”时的兜底。校对只在 guest 真的换了页面（与**已提交** URL 比较，而不是与请求中的 URL 比较）时递增 `revision`，因此进行中的读取不会被误判过期。请求式导航（`open()` / `reload()` / 首次 `loadURL`）进入 8s 守卫：元素既没移动、也没被观察到加载中时，面板保持“加载中”，绝不把上一页报成就绪。错误状态（`WEB_NAVIGATION_BLOCKED`、反爬 `Request Blocked`）只能被“真的换页”清除，校对不会自行抹掉。
 - 未就绪时加载提示会附带 guest 元素自报的 URL（`web.loadingNoPage` 表示元素尚未报告任何页面）与本次登录快照的写回结果（`web.restoreApplied` 带条数、`web.restoreFailed` 表示未能写回）：面板停在加载提示、或重启后要求重新登录时，可直接从面板判断是元素没报告、快照没写回，还是事件没送达。
-- 线上路由只剩登录快照两条：`BROWSER_API = { sessionRestore, sessionSave }`（`/api/dsh-chat-bridge/session/restore`、`/session/save`，loopback 仅限，POST）。已删除的宿主引擎路由（`state / ensure / open / reload / evaluate / guest`）与 `src/host/browser-host.ts`、`src/host/guest-engine.ts`、`src/host/browser-engine.ts`（旧 Playwright 引擎）不再存在；`playwright-core` 已从依赖与打包配置中移除，无运行时依赖。
+- 线上路由只剩登录快照两条：`BROWSER_API = { sessionRestore, sessionSave }`（`/api/dsh-webchat-bridge-plus/session/restore`、`/session/save`，loopback 仅限，POST）。已删除的宿主引擎路由（`state / ensure / open / reload / evaluate / guest`）与 `src/host/browser-host.ts`、`src/host/guest-engine.ts`、`src/host/browser-engine.ts`（旧 Playwright 引擎）不再存在；`playwright-core` 已从依赖与打包配置中移除，无运行时依赖。
 - guest 附加由壳层 `will-attach-webview` 审批（按 `src=about:blank#lease` 校验租约、owner 必须是主窗口 webContents、分区一致）；容器先定位并显示、再挂载元素（与壳层自带浏览器呈现一致），15s 未获批即 `WEB_LOAD_FAILED` 并在快照中留下错误（不再永久停在“正在打开”）。固定容器带 `.dshcb-guest` 类，样式表负责其 `position: fixed` 定位；状态/错误提示层 `z-index: 50` 高于 guest（40），因此加载、未登录与错误提示不会被页面遮住。
-- 登录快照（v1.0.0 修复）：guest 分区按构造即进程级——壳层按 workspace 每次运行新铸 `dsh-sidebar-browser-<uuid>`，其 `will-attach-webview` 又要求 `params.partition === lease.partition`，因此渲染侧既不能改成 `persist:` 分区，也拿不到磁盘 cookie jar。登录只能由插件自己搬运：快照文件 `~/.dsh/dsh-chat-bridge/session.json`（0600，tmp+rename 原子写）保存页面自身 storage 与 `document.cookie` 字符串。
+- 登录快照（v1.0.0 修复）：guest 分区按构造即进程级——壳层按 workspace 每次运行新铸 `dsh-sidebar-browser-<uuid>`，其 `will-attach-webview` 又要求 `params.partition === lease.partition`，因此渲染侧既不能改成 `persist:` 分区，也拿不到磁盘 cookie jar。登录只能由插件自己搬运：快照文件 `~/.dsh/dsh-webchat-bridge-plus/session.json`（0600，tmp+rename 原子写）保存页面自身 storage 与 `document.cookie` 字符串。
 - 恢复路径的三条硬约束：① `ok` 只描述 cookie 那一半——宿主在 utility process 中永远拿不到 Electron session，所以真实运行下 `ok:false` 且带 error，而 storage/cookie 载荷是完整的；**客户端只在载荷为空时才放弃，绝不以 `ok` 为门槛**（此前正是 `ok !== true` 直接丢弃载荷，导致每次重启都未登录）。② 写回只发生在**首个提交到官方 origin 的文档**上——guest 启动页是 `about:blank#lease`（壳层正是按它校验租约），其 opaque origin 会吞掉所有写入，若在那里消耗掉唯一一次恢复，本次运行就等于从零开始。③ 写回由每个“观测到官方 origin 提交”的路径触发（`commit()` 事件与 1s 校对），成功后 `element.reload()` 让页面带着登录态重新启动；判定拒写看的是 **storage 那一半**：写回脚本返回 `{ storage, cookie }` 两个计数，因为两半会独立失败——只接受 cookie 的文档若被当成“已恢复”，面板会以未登录状态启动，5s 后快照计时器就把这份未登录页面盖到登录上。因此 `storage:0`（且确有 storage 条目要写）记为 `restoreFailed` 并保留磁盘快照；而返回形状不可辨认（壳层没跑脚本，或文档在写入中途跳走——未登录时首个官方 origin 文档正会重定向到登录页）只算**暂时失败**，在下一个提交文档上重试，连续 `MAX_RESTORE_ATTEMPTS`（3）次才落到 `restoreFailed`；把一次竞态当成终局，正是让整轮运行再也无法记录 storage（包括随后刚输入的登录）的原因。只有 cookie 写得进去时记为已恢复但不 reload（没有可展示的登录态，不值得再花一次加载）。
 - 快照时机与两道拒绝：宿主快照由三种时机触发——`did-finish-load`（整页加载）、`did-navigate-in-page`（页面内登录/路由变化，不产生整页加载）以及每 **5s** 的定时快照（`SAVE_INTERVAL_MS`，须短到能在“登录后很快重启”的窗口内落盘；30s 曾让这段窗口整段漏掉）。两道拒绝：在 `pending/restoring/failed` 期间一律不写（尚未写回登录时记录下来的页面必然未登录，写下去等于把正在恢复的快照删掉），以及 guest 位于站点自身登录页（`/sign_in`）时一律不写（该页面只能描述未登录会话）。宿主另存一代备份 `session.json.bak`：仅当上一代确实带登录、且内容与新快照不同才轮换（同一未登录页面每 5s 重复保存不会把最后一份好登录挤出备份位），恢复时只要主文件不带任何 storage/cookie 就回退到备份。凭据不进入采集/历史/导入代码路径。
 - 生命周期：guest 进程内常驻（文档根容器，跨面板挂载只隐藏不卸载）；`ready()` 等待附加（15s 上限），`reload()` 在未附加时重试获取租约；面板卸载隐藏容器并暂停历史轮询，guest 与登录态保持存活，重挂载即时恢复；宿主随插件 effect 装载/释放。历史镜像由 `WebHistoryMonitor` 驱动（3s 轮询 / 8s 加载更多），提交式导航（经过 `loading` 阶段）会立即重读，页面内路由变化最迟在下一次轮询跟上。

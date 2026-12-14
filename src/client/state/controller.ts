@@ -18,7 +18,7 @@
  * downloads through the injected `download` function. That keeps every branch
  * testable in Node.
  *
- * @module dsh-chat-bridge/client/state/controller
+ * @module dsh-webchat-bridge-plus/client/state/controller
  */
 
 import type {

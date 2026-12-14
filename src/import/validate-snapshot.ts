@@ -5,7 +5,7 @@
  * corrupted record (which must be reported, never auto-deleted) and the
  * archive-file reader uses it on a document a user supplied.
  *
- * @module dsh-chat-bridge/import/validate-snapshot
+ * @module dsh-webchat-bridge-plus/import/validate-snapshot
  */
 
 import type {

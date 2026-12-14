@@ -37,9 +37,18 @@ async function fixture(sourceText?: string, format: 'text' | 'json' = 'text') {
     }) },
     workspaceRegistry: { get: vi.fn(() => workspace) },
     sessionController: {
-      inspect: vi.fn(async () => ({ events, meta: { cwd: workspace.path } })),
       resolveAgent: vi.fn(async () => ({ agent: { session: {} } })),
       rename: vi.fn(async (input: { title: string }) => ({ title: input.title })),
+    },
+    // `sessionQuery.observeSession` replaced `sessionController.inspect` in DSH
+    // 0.2.2-rc.5. The fake keeps the same contract the Host code relies on: one
+    // immutable cut with a header and an async event read, released on dispose.
+    sessionQuery: {
+      observeSession: vi.fn(async () => ({
+        header: { cwd: workspace.path },
+        data: { readEvents: vi.fn(async () => structuredClone(events)) },
+        [Symbol.dispose]: () => {},
+      })),
     },
     agentPresets: { resolve: vi.fn(async () => ({ id: 'standard' })), mount: vi.fn(async () => {}) },
     agentDefaultModel: { currentSelection: vi.fn(() => ({ provider: 'synthetic', model: 'synthetic' })) },
@@ -50,6 +59,7 @@ async function fixture(sourceText?: string, format: 'text' | 'json' = 'text') {
     },
   }
   const context = { get: (key: keyof typeof services) => services[key],
+    sessionQuery: services.sessionQuery,
     effect: (fn: () => () => void) => { dispose.push(fn()) } } as unknown as Context
   const service = new HistoryService(context)
   const run = (value = request, signal = new AbortController().signal) => service.importHistory(value, signal)
@@ -233,7 +243,7 @@ describe('native history publication', () => {
     expectOk(first)
     expectOk(await run())
     expect(services.agents.create).toHaveBeenCalledOnce()
-    expect(services.sessionController.inspect).toHaveBeenCalledOnce()
+    expect(services.sessionQuery.observeSession).toHaveBeenCalledOnce()
   })
   it('rejects reuse of a request id with a different source snapshot', async () => {
     const { run, request, services } = await fixture()

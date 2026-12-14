@@ -21,7 +21,7 @@
  * labels — that is how the remaining uncertainty gets answered from the live page
  * rather than guessed at here.
  *
- * @module dsh-chat-bridge/tests/sidebar-restore
+ * @module dsh-webchat-bridge-plus/tests/sidebar-restore
  */
 
 import { readFileSync } from 'node:fs'

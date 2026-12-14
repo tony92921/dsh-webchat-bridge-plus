@@ -15,7 +15,8 @@ import { Readable } from 'node:stream'
 import type { Context } from '@deepseek-ai/cordis'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
-  applyGuestSessionHost, backupFile, readRestorableSnapshot, readSnapshot, setElectronLoader, setSessionFile,
+  adoptLegacySessionFile, applyGuestSessionHost, backupFile, legacySessionFile, readRestorableSnapshot, readSnapshot,
+  setElectronLoader, setSessionFile,
   writeSnapshot, type ElectronLike, type SessionSnapshot, type StoredCookie,
 } from '../src/host/guest-session'
 import type { WebServerRoute } from '../src/host/http-util'
@@ -87,7 +88,7 @@ async function call(route: WebServerRoute, method: string, body: unknown, addres
 
 /** Loader standing in for the harness utility process, which reaches no Electron. */
 function withoutElectron(): void {
-  setElectronLoader(() => { throw new Error('dsh-chat-bridge: this process exposes no Electron session API') })
+  setElectronLoader(() => { throw new Error('dsh-webchat-bridge-plus: this process exposes no Electron session API') })
 }
 
 beforeEach(() => {
@@ -100,6 +101,36 @@ afterEach(() => {
 })
 
 describe('guest session routes', () => {
+  it('adopts the pre-rename saved login so an upgrade does not sign the reader out', () => {
+    // The legacy snapshot lives under the old directory name, which the rename
+    // no longer reads. The website login is the one thing here a reader cannot
+    // cheaply recreate, so it has to be carried across.
+    writeSnapshot(legacySessionFile(), savedLogin())
+    expect(readSnapshot(snapshotPath())).toBeNull()
+
+    expect(adoptLegacySessionFile()).toBe(true)
+
+    const adopted = readSnapshot(snapshotPath())
+    expect(adopted?.cookie).toBe('smidV2=synthetic')
+    expect(adopted?.storage).toEqual([TOKEN])
+    // The legacy file stays put, so a downgrade still finds its login.
+    expect(readSnapshot(legacySessionFile())?.cookie).toBe('smidV2=synthetic')
+  })
+
+  it('never lets a stale legacy login shadow a newer saved one', () => {
+    writeSnapshot(legacySessionFile(), savedLogin())
+    const newer: SessionSnapshot = { ...savedLogin(), cookie: 'smidV2=newer', savedAt: '2026-12-01T00:00:00.000Z' }
+    writeSnapshot(snapshotPath(), newer)
+
+    expect(adoptLegacySessionFile()).toBe(false)
+    expect(readSnapshot(snapshotPath())?.cookie).toBe('smidV2=newer')
+  })
+
+  it('does nothing when there is no legacy snapshot to adopt', () => {
+    expect(adoptLegacySessionFile()).toBe(false)
+    expect(readSnapshot(snapshotPath())).toBeNull()
+  })
+
   it('ships the saved storage even though the cookie half cannot run', async () => {
     writeSnapshot(snapshotPath(), savedLogin())
     const result = await call(routesOf().get(BROWSER_API.sessionRestore)!, 'POST', { partition: PARTITION })

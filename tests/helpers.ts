@@ -1,6 +1,6 @@
 /**
  * Shared test helpers: fixture loading and one-assertion result unwrapping.
- * @module dsh-chat-bridge/tests/helpers
+ * @module dsh-webchat-bridge-plus/tests/helpers
  */
 
 import { readFileSync } from 'node:fs'

@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.1.0 - renamed to dsh-webchat-bridge-plus, with a migration for what already exists (2026-12-14)
+
+- The package, its GitHub repository and its npm name are now `dsh-webchat-bridge-plus`. Every internal identifier moved with it: the main-panel id, the locale namespace, the Remote service and namespace, the archive and receipt databases, the saved-login path and the injected stylesheet marker.
+- A rename is not a manifest edit, so this release also carries a one-shot migration. Without it, upgrading would silently read as a fresh install: imported archives, the work-import ledger and the remembered capture policy all key off the old strings. `src/storage/legacy-rename.ts` adopts each of them on first start.
+- The migration's rules are the ones a data-moving step needs: adopt only when the current location is empty, copy rather than move (so a downgrade still finds its data), verify each write by read-back, and no-op once done. A fresh install creates nothing.
+- The saved website login is the one thing here a reader cannot cheaply recreate, so it is adopted too: `adoptLegacySessionFile()` copies the old `session.json` into the new directory when the new one is absent, and never shadows a newer snapshot.
+- Exported files stay readable. The manual-history, archive and web-capture formats accept both the current and the pre-rename name, because a file exported months ago must still import. Only newly written files carry the new name.
+- Verified: 424 tests across 28 files, including six new cases for the storage migration and three for the login adoption.
 ## 1.0.62 — a pinned row lands under 置顶, not at the top of 今天 (2026-12-11)
 
 - The reader pinned a conversation and reported that it merely became the first row of 今天. That is precisely what the code did: 1.0.61 stopped re-reading the page and applied the change locally, but it applied only the *flag*. The list groups by **heading**, so raising a row to the front while leaving its old heading unchanged made the move invisible as a pin.

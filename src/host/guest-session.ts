@@ -5,8 +5,8 @@
  * (`dsh-sidebar-browser-<uuid>`, no `persist:` prefix, and a name minted per run
  * that its own `will-attach-webview` check refuses to let the renderer replace),
  * so cookies and site storage die with the app. This half snapshots what the
- * guest can hand over — its site storage and the page's own `document.cookie`
- * string — to disk, and puts it back on the next run.
+ * guest can hand over 鈥?its site storage and the page's own `document.cookie`
+ * string 鈥?to disk, and puts it back on the next run.
  *
  * What this process cannot do is read the partition's cookie jar: the plugin is
  * hosted by the harness utility process, which has no Electron main-process
@@ -15,12 +15,12 @@
  * run while still shipping a complete snapshot: `ok` describes the cookie half
  * only. The client must therefore use the storage payload regardless of `ok`
  * (see `src/adapters/native-guest.ts`), and the login it carries is the page's
- * own site storage — the Cookie header is not the credential the site's API
+ * own site storage 鈥?the Cookie header is not the credential the site's API
  * uses. Callers and tests must keep that invariant: gating the payload on `ok`
  * is exactly the defect that made every restart start signed out.
  *
  * The snapshot holds live session credentials in plain text under the user's
- * own profile directory (`~/.dsh/dsh-chat-bridge/session.json`, mode 0o600;
+ * own profile directory (`~/.dsh/dsh-webchat-bridge-plus/session.json`, mode 0o600;
  * that directory is user-private by default). Deleting the file logs the
  * plugin's guest out. The capture/transfer paths never touch these cookies:
  * they flow only between this file and the guest partition. One previous
@@ -33,7 +33,7 @@
  */
 
 import { createRequire } from 'node:module'
-import { copyFileSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
@@ -137,9 +137,36 @@ const requireHere = createRequire(import.meta.url)
  */
 export function sessionFile(): string {
   if (sessionFilePath !== null) return sessionFilePath
-  const dshHome = process.env.DSH_HOME?.trim()
-  const root = dshHome && dshHome.length > 0 ? dshHome : join(homedir(), '.dsh')
+  return join(dataRoot(), 'dsh-webchat-bridge-plus', 'session.json')
+}
+
+/**
+ * The pre-rename snapshot path, under the old directory name.
+ *
+ * Read once by {@link adoptLegacySessionFile} so the website login recorded
+ * before this package was renamed is not lost 鈥?a saved session is the one
+ * piece of state here that a user cannot trivially recreate, because it may
+ * carry a login they made on the official page.
+ * @returns the legacy session file path.
+ */
+export function legacySessionFile(): string {
+  // Both paths must live under the same root, including when a host redirected
+  // the snapshot path. Deriving the legacy path from `dataRoot()` alone would
+  // ignore that override and point at the real profile directory, which a
+  // redirected host would then read from or write to.
+  const root = sessionFilePath === null ? dataRoot() : dirname(sessionFilePath)
   return join(root, 'dsh-chat-bridge', 'session.json')
+}
+
+/**
+ * The harness data root. `DSH_HOME` is the harness data root (already ends with
+ * `.dsh`); fall back to the OS home so a polluted `HOME` env var can never
+ * redirect the file into a protected directory.
+ * @returns the root directory for plugin-owned data.
+ */
+function dataRoot(): string {
+  const dshHome = process.env.DSH_HOME?.trim()
+  return dshHome !== undefined && dshHome.length > 0 ? dshHome : join(homedir(), '.dsh')
 }
 
 /** Render any thrown value as a message. */
@@ -161,6 +188,27 @@ function isStoredCookie(value: unknown): value is StoredCookie {
 function isStorageEntry(value: unknown): value is [string, string] {
   if (!Array.isArray(value) || value.length !== 2) return false
   return typeof value[0] === 'string' && typeof value[1] === 'string'
+}
+
+/**
+ * Adopt the pre-rename saved login when the current path has none.
+ *
+ * The website login is the one piece of state here a reader cannot cheaply
+ * recreate, so a rename must not strand it under the old directory. The copy
+ * keeps the legacy file in place for a downgrade; it runs only when the current
+ * snapshot is absent, so a newer login is never shadowed.
+ * @returns whether a legacy snapshot was adopted.
+ */
+export function adoptLegacySessionFile(): boolean {
+  const current = sessionFile()
+  const legacy = legacySessionFile()
+  if (current === legacy || existsSync(current) || !existsSync(legacy)) return false
+  try {
+    mkdirSync(dirname(current), { recursive: true })
+    copyFileSync(legacy, current)
+    try { chmodSync(current, 0o600) } catch { /* mode is best effort on Windows */ }
+    return true
+  } catch { return false }
 }
 
 /**
@@ -197,7 +245,7 @@ export function backupFile(file: string): string { return `${file}.bak` }
  * Read the snapshot the guest should start from, preferring the live one.
  *
  * The backup only answers when the live file carries nothing usable, so it can
- * never shadow a newer login — it exists so that one bad save (an empty or
+ * never shadow a newer login 鈥?it exists so that one bad save (an empty or
  * signed-out page recorded over a good snapshot) is recoverable.
  * @param file - snapshot path.
  * @returns the snapshot to restore, or null when neither file holds one.
@@ -270,7 +318,7 @@ export async function restoreCookies(cookies: ElectronSessionLike['cookies'], sn
       await cookies.set(details)
       restored += 1
     } catch {
-      // A cookie the running Electron refuses (bad domain, expired, …) is not
+      // A cookie the running Electron refuses (bad domain, expired, 鈥? is not
       // worth failing the whole restore for.
     }
   }
@@ -306,9 +354,9 @@ export async function captureCookies(cookies: ElectronSessionLike['cookies']): P
  * @throws when this process cannot reach Electron or refuses the partition.
  */
 export async function partitionSession(partition: string): Promise<ElectronSessionLike> {
-  if (!GUEST_PARTITION.test(partition)) throw new Error('dsh-chat-bridge: not a browser-guest partition')
+  if (!GUEST_PARTITION.test(partition)) throw new Error('dsh-webchat-bridge-plus: not a browser-guest partition')
   const electron = await electronApi()
-  if (electron.session === undefined) throw new Error('dsh-chat-bridge: this process exposes no Electron session API')
+  if (electron.session === undefined) throw new Error('dsh-webchat-bridge-plus: this process exposes no Electron session API')
   return electron.session.fromPartition(partition)
 }
 
@@ -318,8 +366,8 @@ export async function partitionSession(partition: string): Promise<ElectronSessi
  *
  * The ESM import is tried first because it is the honest form; the harness's
  * loader resolves bare specifiers itself and does not always hand `electron`
- * to Electron's own resolver, so a CommonJS require — which Electron serves
- * natively — is the fallback.
+ * to Electron's own resolver, so a CommonJS require 鈥?which Electron serves
+ * natively 鈥?is the fallback.
  * @returns the Electron module.
  * @throws with every probe failure joined, when neither path yields Electron.
  */
@@ -377,9 +425,12 @@ export function applyGuestSessionHost(ctx: Context): void {
         // Validate before anything else: this half must never touch a session the
         // shell did not hand out for a browser guest.
         if (!GUEST_PARTITION.test(partition)) {
-          writeJson(res, 400, { ok: false, error: 'dsh-chat-bridge: not a browser-guest partition' })
+          writeJson(res, 400, { ok: false, error: 'dsh-webchat-bridge-plus: not a browser-guest partition' })
           return
         }
+        // Adopt a pre-rename login on this first read, so a reader who upgrades
+        // does not have to sign in to the website again.
+        adoptLegacySessionFile()
         const snapshot = readRestorableSnapshot(sessionFile())
         if (snapshot === null) {
           writeJson(res, 200, { ok: true, cookies: 0, storage: [], cookie: '', savedAt: '' })
@@ -417,7 +468,7 @@ export function applyGuestSessionHost(ctx: Context): void {
         const body: Record<string, unknown> = await readJson(req).catch(() => ({}))
         const partition = asString(body.partition) ?? ''
         if (!GUEST_PARTITION.test(partition)) {
-          writeJson(res, 400, { ok: false, error: 'dsh-chat-bridge: not a browser-guest partition' })
+          writeJson(res, 400, { ok: false, error: 'dsh-webchat-bridge-plus: not a browser-guest partition' })
           return
         }
         const file = sessionFile()
@@ -452,5 +503,5 @@ export function applyGuestSessionHost(ctx: Context): void {
   ctx.effect(() => {
     const disposers = routes.map(route => webServer.register(route))
     return () => { for (const dispose of disposers) dispose() }
-  }, 'dsh-chat-bridge: guest session routes')
+  }, 'dsh-webchat-bridge-plus: guest session routes')
 }

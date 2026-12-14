@@ -11,7 +11,7 @@
  * fingerprint deduplication, corruption reporting, and the exact same error
  * codes — so tests exercise the interface the UI actually depends on.
  *
- * @module dsh-chat-bridge/storage/memory-repository
+ * @module dsh-webchat-bridge-plus/storage/memory-repository
  */
 
 import type {

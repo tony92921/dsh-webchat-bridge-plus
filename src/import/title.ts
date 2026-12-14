@@ -4,7 +4,7 @@
  * A title is user-visible metadata only: it never becomes a path, never reaches
  * storage as an unvalidated value, and never touches the archive fingerprint.
  *
- * @module dsh-chat-bridge/import/title
+ * @module dsh-webchat-bridge-plus/import/title
  */
 
 import { errCode, ok, type Result } from '../shared/errors'

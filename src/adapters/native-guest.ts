@@ -40,7 +40,7 @@ import { errCode, ok, type ArchiveError, type Result } from '../shared/errors'
 import { acceptedUrl, BROWSER_API, DEEPSEEK_WEB_URL } from '../shared/browser-protocol'
 
 /** Storage identity: one guest partition per identity, per app run. */
-const STORAGE_IDENTITY = 'dsh-chat-bridge'
+const STORAGE_IDENTITY = 'dsh-webchat-bridge-plus'
 /**
  * How often the guest's own storage is snapshotted while it is open. Kept
  * short so a login recorded only in site storage is on disk before a quick
@@ -50,7 +50,7 @@ const SAVE_INTERVAL_MS = 5000
 /** How many transient write-back failures still get a retry before giving up. */
 const MAX_RESTORE_ATTEMPTS = 3
 /** Attribute marking the document-root container that keeps the guest alive. */
-const CONTAINER_ATTR = 'data-dsh-chat-bridge="guest"'
+const CONTAINER_ATTR = 'data-dsh-webchat-bridge-plus="guest"'
 /** How long the shell may take to approve the attach before the panel reports it. */
 const ATTACH_TIMEOUT_MS = 15000
 /** Upper bound for one host session call (never blocks the panel). */
@@ -774,7 +774,7 @@ class NativeGuestImpl implements NativeGuest {
     const existing = document.querySelector<HTMLElement>(`[${CONTAINER_ATTR}]`)
     if (existing !== null) return existing
     const box = document.createElement('div')
-    box.setAttribute('data-dsh-chat-bridge', 'guest')
+  box.setAttribute('data-dsh-webchat-bridge-plus', 'guest')
     // The stylesheet owns placement (fixed, above the panel, hidden until mounted).
     box.className = 'dshcb-guest'
     document.body.appendChild(box)

@@ -1,7 +1,7 @@
 /**
  * Manual-history JSON parsing: accepted shapes, every rejected shape, and the
  * promise that nothing is rewritten, reordered, or silently dropped.
- * @module dsh-chat-bridge/tests/manual-json
+ * @module dsh-webchat-bridge-plus/tests/manual-json
  */
 
 import { describe, expect, it } from 'vitest'

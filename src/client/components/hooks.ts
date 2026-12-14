@@ -5,7 +5,7 @@
  * identity stays stable across renders — an inline pair would make React
  * resubscribe on every render.
  *
- * @module dsh-chat-bridge/client/components/hooks
+ * @module dsh-webchat-bridge-plus/client/components/hooks
  */
 
 import { useCallback, useSyncExternalStore } from 'react'

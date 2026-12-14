@@ -9,7 +9,7 @@
  *    `Record<ErrorCode, ...>`, so adding a code without copy is a compile
  *    error rather than a raw key rendered to the user.
  *
- * @module dsh-chat-bridge/client/locales
+ * @module dsh-webchat-bridge-plus/client/locales
  */
 
 import type { ErrorCode } from '../../shared/errors'
@@ -20,12 +20,12 @@ export { en, zh }
 export type { DshChatBridgeLocaleKey }
 
 /** Namespace this plugin owns. */
-export const NS = 'dshChatBridge'
+export const NS = 'dshWebchatBridgePlus'
 
 declare module '@deepseek-ai/dsh-client-ui-slots' {
   interface LocaleNamespaceMap {
-    /** Chat-area copy owned by dsh-chat-bridge. */
-    dshChatBridge: DshChatBridgeLocaleKey
+    /** Chat-area copy owned by dsh-webchat-bridge-plus. */
+    dshWebchatBridgePlus: DshChatBridgeLocaleKey
   }
 }
 

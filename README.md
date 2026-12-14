@@ -3,16 +3,16 @@
   <a href="./README.en.md"><img src="./assets/lang-en.svg" alt="English" height="30"></a>
 </p>
 
-# dsh-chat-bridge
+# dsh-webchat-bridge-plus
 
 **在 DeepSeek Harness 中无缝切换网页版聊天与工作区，一键把聊天会话导入工作。**
 
 <p align="center">
-  <img src="./assets/hero.png" alt="dsh-chat-bridge：网页版聊天与工作区切换、聊天历史一键导入功能示意图" width="100%">
+  <img src="./assets/hero.png" alt="dsh-webchat-bridge-plus：网页版聊天与工作区切换、聊天历史一键导入功能示意图" width="100%">
 </p>
 
 <p align="center">
-  <a href="https://github.com/tony92921/dsh-chat-bridge/releases/latest">下载最新版本</a> ·
+  <a href="https://github.com/tony92921/dsh-webchat-bridge-plus/releases/latest">下载最新版本</a> ·
   <a href="#安装">安装指南</a> ·
   <a href="./docs/COMPATIBILITY.md">兼容性</a> ·
   <a href="./LICENSE">MIT License</a>
@@ -44,21 +44,21 @@
 
 ```powershell
 $dsh = Join-Path $env:LOCALAPPDATA 'Programs\DeepSeek Harness\resources\runtime\cli\bin\dsh.cmd'
-& $dsh plugin --profile desktop add dsh-chat-bridge
+& $dsh plugin --profile desktop add dsh-webchat-bridge-plus
 ```
 
-安装后重新打开 DSH。升级同样使用 `add`：`& $dsh plugin --profile desktop add dsh-chat-bridge@latest`。
+安装后重新打开 DSH。升级同样使用 `add`：`& $dsh plugin --profile desktop add dsh-webchat-bridge-plus@latest`。
 
 npm 包内已包含构建产物，安装时不需要构建授权，也不需要额外的编译工具。
 
 ### 从 GitHub Release 安装
 
-从 [最新 Release](https://github.com/tony92921/dsh-chat-bridge/releases/latest) 下载适合你的包。
+从 [最新 Release](https://github.com/tony92921/dsh-webchat-bridge-plus/releases/latest) 下载适合你的包。
 
 | 平台 | 下载文件 | 状态 |
 | --- | --- | --- |
-| Windows | `dsh-chat-bridge-1.0.62.tgz` | 此前用户已确认转工作可用；新增网页列表尚待桌面实测。 |
-| macOS Apple Silicon / Intel | `dsh-chat-bridge-1.0.62-macos.zip` | 已完成源码适配和打包，尚未实机验证。 |
+| Windows | `dsh-webchat-bridge-plus-1.1.0.tgz` | 此前用户已确认转工作可用；新增网页列表尚待桌面实测。 |
+| macOS Apple Silicon / Intel | `dsh-webchat-bridge-plus-1.1.0-macos.zip` | 已完成源码适配和打包，尚未实机验证。 |
 
 ### Windows
 
@@ -66,7 +66,7 @@ npm 包内已包含构建产物，安装时不需要构建授权，也不需要�
 
 ```powershell
 $dsh = Join-Path $env:LOCALAPPDATA 'Programs\DeepSeek Harness\resources\runtime\cli\bin\dsh.cmd'
-$package = Join-Path $env:USERPROFILE 'Downloads\dsh-chat-bridge-1.0.62.tgz'
+$package = Join-Path $env:USERPROFILE 'Downloads\dsh-webchat-bridge-plus-1.1.0.tgz'
 & $dsh plugin --profile desktop add $package
 ```
 
@@ -92,12 +92,12 @@ $package = Join-Path $env:USERPROFILE 'Downloads\dsh-chat-bridge-1.0.62.tgz'
 
 调试好的插件是一个便携包，直接拷到另一台电脑即可安装：
 
-1. 拷贝 `dsh-chat-bridge-1.0.62.tgz` 到目标电脑。
+1. 拷贝 `dsh-webchat-bridge-plus-1.1.0.tgz` 到目标电脑。
 2. 目标电脑先启动一次官方 DSH 完成初始化，再完全退出（包括托盘后台），用同样的 CLI 安装：
 
 ```powershell
 $dsh = Join-Path $env:LOCALAPPDATA 'Programs\DeepSeek Harness\resources\runtime\cli\bin\dsh.cmd'
-& $dsh plugin --profile desktop add '<tgz 路径>\dsh-chat-bridge-1.0.62.tgz'
+& $dsh plugin --profile desktop add '<tgz 路径>\dsh-webchat-bridge-plus-1.1.0.tgz'
 ```
 
 3. 重新打开 DSH，在侧栏选择「聊天」进入面板。
@@ -121,7 +121,7 @@ $dsh = Join-Path $env:LOCALAPPDATA 'Programs\DeepSeek Harness\resources\runtime\
 
 - **采集当前已渲染分支，标记为 partial。** 长对话中尚未渲染的消息、其他分支及附件原文不会自动补全；转换前可预览核对。
 - 网页采集限定已核对的前端版本。网页升级、生成中、有未发送草稿或内容变化时，转换会停止并提示处理。
-- 首次网页登录由你在官方页面完成，登录由壳层 guest 页面自身在运行期写回本机会话快照（`~/.dsh/dsh-chat-bridge/session.json`，保留一代 `.bak`），**DSH 重启后保持登录**。壳层每次运行都会重建 guest 分区（`dsh-sidebar-browser-<uuid>`），因此登录不能依赖分区持久化；快照只覆盖网页自身的站点存储与页面可见 cookie，HttpOnly cookie 本进程读不到、也不参与恢复。
+- 首次网页登录由你在官方页面完成，登录由壳层 guest 页面自身在运行期写回本机会话快照（`~/.dsh/dsh-webchat-bridge-plus/session.json`，保留一代 `.bak`），**DSH 重启后保持登录**。壳层每次运行都会重建 guest 分区（`dsh-sidebar-browser-<uuid>`），因此登录不能依赖分区持久化；快照只覆盖网页自身的站点存储与页面可见 cookie，HttpOnly cookie 本进程读不到、也不参与恢复。
 - 不读取或复制登录凭据到 DSH 会话、模型输入或导出文件；聊天区挂载壳层原生浏览器 guest（真实 `<webview>`，页面真实渲染、中文输入法直接可用，不再有帧流/输入转发覆盖层）。选择并导入工作会话后，才使用目标工作区的正常能力。
 - 本地档案未加密；导入不估算模型上下文容量、不自动缩短正文。超长历史和敏感内容请在转换前核对。
 - 当前输入限额为普通文本 5 MiB、完整档案文件 64 MiB、结构化消息 5000 条，超限会拒绝，不静默截断。
@@ -133,7 +133,7 @@ $dsh = Join-Path $env:LOCALAPPDATA 'Programs\DeepSeek Harness\resources\runtime\
 完全退出 DSH 后，Windows 使用：
 
 ```powershell
-& $dsh plugin --profile desktop remove dsh-chat-bridge
+& $dsh plugin --profile desktop remove dsh-webchat-bridge-plus
 ```
 
 macOS 在解压目录使用：
@@ -149,8 +149,8 @@ macOS 在解压目录使用：
 需要 Node `^22.19.0 || >=24.0.0`，使用 npm 和仓库中的单一锁文件。
 
 ```sh
-git clone https://github.com/tony92921/dsh-chat-bridge.git
-cd dsh-chat-bridge
+git clone https://github.com/tony92921/dsh-webchat-bridge-plus.git
+cd dsh-webchat-bridge-plus
 npm ci
 npm run verify
 npm run pack

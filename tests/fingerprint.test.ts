@@ -2,7 +2,7 @@
  * The fingerprint rule is a published contract: the digest input is pinned
  * against an independent implementation (`node:crypto`) so a change to the rule
  * cannot slip through unnoticed.
- * @module dsh-chat-bridge/tests/fingerprint
+ * @module dsh-webchat-bridge-plus/tests/fingerprint
  */
 
 import { createHash } from 'node:crypto'

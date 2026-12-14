@@ -11,7 +11,7 @@
  * alongside the host's own button, so it inherits the surrounding chrome
  * rather than competing with it.
  *
- * @module dsh-chat-bridge/client/mode-picker
+ * @module dsh-webchat-bridge-plus/client/mode-picker
  */
 import { createBridgeIcon } from './icons'
 import type { Translate } from './presentation'

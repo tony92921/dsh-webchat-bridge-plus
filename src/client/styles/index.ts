@@ -1,6 +1,6 @@
 /**
  * The plugin's stylesheet, held as one string and injected under a single
- * `<style data-plugin="dsh-chat-bridge">` tag.
+ * `<style data-plugin="dsh-webchat-bridge-plus">` tag.
  *
  * Two deliberate choices:
  *
@@ -18,11 +18,11 @@
  * than duplicated, and every token has a literal fallback for the case where the
  * theme service is not present.
  *
- * @module dsh-chat-bridge/client/styles
+ * @module dsh-webchat-bridge-plus/client/styles
  */
 
 /** `data-plugin` marker and style tag id used for the injected sheet. */
-export const STYLE_TAG_ID = 'dsh-chat-bridge'
+export const STYLE_TAG_ID = 'dsh-webchat-bridge-plus'
 
 /** Tagged stylesheet for the chat panel and the sidebar entry. */
 export const PLUGIN_STYLES = `

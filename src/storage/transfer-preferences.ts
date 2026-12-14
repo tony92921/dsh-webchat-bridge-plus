@@ -2,7 +2,11 @@
 import { errCode, ok, type Result } from '../shared/errors'
 
 export const TRANSFER_POLICY = 'rendered-context-v2' as const
-const KEY = 'dsh-chat-bridge.transfer-preferences.v1'
+/** Current preference key. */
+export const TRANSFER_KEY = 'dsh-webchat-bridge-plus.transfer-preferences.v1'
+const KEY = TRANSFER_KEY
+/** Pre-rename key, adopted once by the storage migration. */
+export const LEGACY_KEY = 'dsh-chat-bridge.transfer-preferences.v1'
 
 export interface TransferPreferences {
   schemaVersion: 1

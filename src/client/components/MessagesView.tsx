@@ -7,7 +7,7 @@
  * message that contains markup stays literal while code fences get their colour
  * back from the source text.
  *
- * @module dsh-chat-bridge/client/components/MessagesView
+ * @module dsh-webchat-bridge-plus/client/components/MessagesView
  */
 
 import type { ReactNode } from 'react'

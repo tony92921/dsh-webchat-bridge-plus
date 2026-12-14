@@ -16,7 +16,7 @@
  *    `not-estimated`, and `workspaceId` stays `null` because no workspace has
  *    been selected.
  *
- * @module dsh-chat-bridge/adapters/pending-work-importer
+ * @module dsh-webchat-bridge-plus/adapters/pending-work-importer
  */
 
 import type {

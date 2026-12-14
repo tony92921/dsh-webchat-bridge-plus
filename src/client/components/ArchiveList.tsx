@@ -5,7 +5,7 @@
  * Every row is explicitly labelled a local archive; nothing in this component
  * ever claims a remote or synced state.
  *
- * @module dsh-chat-bridge/client/components/ArchiveList
+ * @module dsh-webchat-bridge-plus/client/components/ArchiveList
  */
 
 import { useId, type ReactNode } from 'react'

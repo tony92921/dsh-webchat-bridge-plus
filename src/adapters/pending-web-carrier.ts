@@ -11,7 +11,7 @@
  * and return a different {@link WebCarrierPort} implementation; nothing else in
  * the plugin needs to change.
  *
- * @module dsh-chat-bridge/adapters/pending-web-carrier
+ * @module dsh-webchat-bridge-plus/adapters/pending-web-carrier
  */
 
 import type { CapabilityStatus, WebCarrierPort, WebCarrierTarget } from '../shared/contracts'

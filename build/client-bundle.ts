@@ -29,7 +29,7 @@
  * `dsh.client.external` lookup that reads a sibling workspace manifest.
  * Styles are shipped as a plain CSS string from `src/client/styles` instead.
  *
- * @module dsh-chat-bridge/build/client-bundle
+ * @module dsh-webchat-bridge-plus/build/client-bundle
  */
 
 import { isBuiltin } from 'node:module'
@@ -37,7 +37,7 @@ import type { UserConfig } from 'tsdown'
 import { CLIENT_EXTERNALS, isClientExternal } from './platform-externals.ts'
 
 /** Package name stamped into the loader registration and used as the bundle id. */
-export const CLIENT_BUNDLE_ID = 'dsh-chat-bridge'
+export const CLIENT_BUNDLE_ID = 'dsh-webchat-bridge-plus'
 
 /**
  * Registration prefix for the single entry chunk. `id` must be the bare

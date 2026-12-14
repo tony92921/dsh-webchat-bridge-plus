@@ -17,7 +17,7 @@
  * Equality is by exact original text: JSON that only differs in insignificant
  * whitespace is a *different* archive in this stage. No semantic dedupe.
  *
- * @module dsh-chat-bridge/import/fingerprint
+ * @module dsh-webchat-bridge-plus/import/fingerprint
  */
 
 import { errCode, ok, type Result } from '../shared/errors'

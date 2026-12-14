@@ -10,7 +10,7 @@
  * input order, so a wrong keyword never deletes or reorders code. A token that
  * matches nothing is emitted as plain text. Nothing is ever dropped.
  *
- * @module dsh-chat-bridge/client/highlight
+ * @module dsh-webchat-bridge-plus/client/highlight
  */
 
 import { createElement, Fragment, type ReactNode } from 'react'

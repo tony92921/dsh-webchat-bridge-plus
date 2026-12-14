@@ -1,7 +1,7 @@
 /**
  * Work-import seam: `prepare()` really reads and verifies the archive, and
  * `commit()` really is not implemented.
- * @module dsh-chat-bridge/tests/work-importer
+ * @module dsh-webchat-bridge-plus/tests/work-importer
  */
 
 import { describe, expect, it } from 'vitest'

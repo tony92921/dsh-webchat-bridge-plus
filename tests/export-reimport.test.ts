@@ -1,7 +1,7 @@
 /**
  * Export and re-import: both output shapes, the archive wrapper, and every way
  * a document can disagree with itself.
- * @module dsh-chat-bridge/tests/export-reimport
+ * @module dsh-webchat-bridge-plus/tests/export-reimport
  */
 
 import { describe, expect, it } from 'vitest'
@@ -37,7 +37,7 @@ describe('archive document export and re-import', () => {
   it('wraps the snapshot in the documented envelope', async () => {
     const snapshot = await fixtureSnapshot()
     const document = JSON.parse(serializeArchiveDocument(snapshot)) as Record<string, unknown>
-    expect(document.format).toBe('dsh-chat-bridge.archive')
+    expect(document.format).toBe('dsh-webchat-bridge-plus.archive')
     expect(document.schemaVersion).toBe(1)
     expect(document.snapshot).toEqual(snapshot)
   })

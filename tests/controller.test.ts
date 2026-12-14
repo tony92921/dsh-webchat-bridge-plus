@@ -2,7 +2,7 @@
  * Panel controller behaviour that only exists at the UI boundary: cancelling an
  * import writes nothing, one double click saves one archive, a failed save keeps
  * the preview, and the handoff preview never claims a workspace.
- * @module dsh-chat-bridge/tests/controller
+ * @module dsh-webchat-bridge-plus/tests/controller
  */
 
 import { describe, expect, it, vi } from 'vitest'
@@ -31,7 +31,7 @@ function makeController(options: { repository?: ArchiveRepository; panelId?: str
   const selectPanel = vi.fn<(id: string | null) => void>()
   const controller = new ChatBridgeController({
     openRepository: async (): Promise<Result<ArchiveRepository>> => ok(repository),
-    navigation: createDshNavigationPort({ selectPanel }, options.panelId ?? 'dsh-chat-bridge'),
+    navigation: createDshNavigationPort({ selectPanel }, options.panelId ?? 'dsh-webchat-bridge-plus'),
     webCarrier: createPendingWebCarrier(),
     createWorkImporter: repo => createPendingWorkImporter(repo),
     download: (fileName, text, mimeType) => { downloads.push({ fileName, text, mimeType }) },
@@ -263,7 +263,7 @@ describe('archive operations', () => {
     expect(downloads[0]?.fileName).not.toContain('/')
 
     expect(await controller.exportDocument(saved.archiveId)).toBeUndefined()
-    expect(JSON.parse(downloads[1]?.text ?? '{}')).toMatchObject({ format: 'dsh-chat-bridge.archive' })
+    expect(JSON.parse(downloads[1]?.text ?? '{}')).toMatchObject({ format: 'dsh-webchat-bridge-plus.archive' })
 
     expect(await controller.deleteArchive(saved.archiveId)).toBeUndefined()
     expect(controller.getSnapshot().list.summaries).toEqual([])
@@ -288,7 +288,7 @@ describe('navigation and work seam', () => {
   it('records a navigation failure', () => {
     const controller = new ChatBridgeController({
       openRepository: async () => ok(new MemoryArchiveRepository()),
-      navigation: createDshNavigationPort({ selectPanel: () => { throw new Error('no slot') } }, 'dsh-chat-bridge'),
+      navigation: createDshNavigationPort({ selectPanel: () => { throw new Error('no slot') } }, 'dsh-webchat-bridge-plus'),
       webCarrier: createPendingWebCarrier(),
       createWorkImporter: repo => createPendingWorkImporter(repo),
       download: () => {},

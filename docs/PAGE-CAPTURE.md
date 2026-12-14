@@ -39,6 +39,6 @@ Inspected public frontend: `https://fe-static.deepseek.com/chat/static/main.6fca
 | Submit / stop control | ._52c986b, known path / spin marker |
 | Response loader | .b4e4476b |
 
-Execution runs the fixed reader inside the managed guest's real DOM. Since the native-guest rewrite the guest is a shell-issued `<webview>` and the reader is executed through the plugin host's `/api/dsh-chat-bridge/evaluate` route (`webContents.executeJavaScript`), not a Playwright browser; the panel shows the real page and the reader only sets the guest list's `scrollTop` to load the virtual window and reads DOM: no clicks or submissions, no storage, cookies, internal stores or private API. Guest output is revalidated before archive creation.
+Execution runs the fixed reader inside the managed guest's real DOM. Since the native-guest rewrite the guest is a shell-issued `<webview>` and the reader is executed through the plugin host's `/api/dsh-webchat-bridge-plus/evaluate` route (`webContents.executeJavaScript`), not a Playwright browser; the panel shows the real page and the reader only sets the guest list's `scrollTop` to load the virtual window and reads DOM: no clicks or submissions, no storage, cookies, internal stores or private API. Guest output is revalidated before archive creation.
 
 Native import saves the captured range as quoted history context and keeps the input empty. It does not send another message or invoke a model. See [native history](NATIVE-HISTORY.md). Website conversation-list links have a separate [sidebar contract](WEB-HISTORY.md).

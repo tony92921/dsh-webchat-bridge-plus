@@ -1,6 +1,6 @@
 /**
  * Byte-level input handling: strict UTF-8, the BOM, and the two size ceilings.
- * @module dsh-chat-bridge/tests/encoding-and-limits
+ * @module dsh-webchat-bridge-plus/tests/encoding-and-limits
  */
 
 import { readFileSync } from 'node:fs'

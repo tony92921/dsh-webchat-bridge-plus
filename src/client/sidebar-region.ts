@@ -21,7 +21,7 @@
  *    website has actually loaded. Every phase keeps an explicit note; nothing
  *    here pretends to be the account's full history, and nothing is persisted.
  *
- * @module dsh-chat-bridge/client/sidebar-region
+ * @module dsh-webchat-bridge-plus/client/sidebar-region
  */
 
 import { webConversationUrl, type WebHistoryItem } from '../shared/web-history'

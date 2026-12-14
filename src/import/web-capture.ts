@@ -6,7 +6,9 @@ import { isPlainObject, rejectUnknownKeys } from './guard'
 import { MANUAL_HISTORY_FORMAT, parseManualHistoryJson } from './parse-manual-json'
 import { normalizeTitle } from './title'
 
-export const WEB_CAPTURE_FORMAT = 'dsh-chat-bridge.web-capture'
+export const WEB_CAPTURE_FORMAT = 'dsh-webchat-bridge-plus.web-capture'
+/** Capture documents written before the rename; still readable. */
+export const LEGACY_WEB_CAPTURE_FORMATS = ['dsh-chat-bridge.web-capture'] as const
 export const WEB_CAPTURE_ADAPTER = 'deepseek-dom-2026-10-01'
 
 /**
@@ -16,7 +18,19 @@ export const WEB_CAPTURE_ADAPTER = 'deepseek-dom-2026-10-01'
  * at every scroll step and the renderer trips it from a second script.
  * Namespaced with the plugin id so it cannot collide with page state.
  */
-export const WEB_CAPTURE_CANCEL_KEY = '__dshChatBridgeCaptureCancel'
+export const WEB_CAPTURE_CANCEL_KEY = '__dshWebchatBridgePlusCaptureCancel'
+/** Cancel slot this plugin published before the rename, still honoured. */
+export const LEGACY_WEB_CAPTURE_CANCEL_KEYS = ['__dshChatBridgeCaptureCancel'] as const
+
+/**
+ * Whether a `format` value names a web-capture document.
+ * @param format - the document's `format` field.
+ * @returns true for either the current or a legacy name.
+ */
+export function acceptsWebCaptureFormat(format: unknown): boolean {
+  return format === WEB_CAPTURE_FORMAT
+    || (typeof format === 'string' && (LEGACY_WEB_CAPTURE_FORMATS as readonly string[]).includes(format))
+}
 
 /** Validate an untrusted page result using the same message/attachment limits as manual imports. */
 export function validateWebCapture(value: unknown): Result<WebConversationCapture> {
@@ -55,7 +69,7 @@ export function parseWebCapture(text: string): Result<WebConversationCapture> {
   if (utf8ByteLength(text) > LIMITS.manualInputBytes) return errCode('INPUT_TOO_LARGE', 'web capture exceeds the input limit')
   let value: unknown
   try { value = JSON.parse(text) as unknown } catch { return errCode('INVALID_JSON', 'web capture JSON is invalid') }
-  if (!isPlainObject(value) || value.format !== WEB_CAPTURE_FORMAT || value.schemaVersion !== 1) {
+  if (!isPlainObject(value) || !acceptsWebCaptureFormat(value.format) || value.schemaVersion !== 1) {
     return errCode('UNSUPPORTED_FORMAT', 'web capture format is unsupported')
   }
   const keys = rejectUnknownKeys(value, ['format', 'schemaVersion', 'capture'], 'webCapture')

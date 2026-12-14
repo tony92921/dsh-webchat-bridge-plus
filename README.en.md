@@ -3,16 +3,16 @@
   <a href="./README.en.md"><img src="./assets/lang-en.svg" alt="English" height="30"></a>
 </p>
 
-# dsh-chat-bridge
+# dsh-webchat-bridge-plus
 
 **Seamlessly switch between DeepSeek web chat and your workspace inside DeepSeek Harness. Import a conversation into work with one click.**
 
 <p align="center">
-  <img src="./assets/hero.png" alt="dsh-chat-bridge illustration: switching between web chat and work, and importing conversation history" width="100%">
+  <img src="./assets/hero.png" alt="dsh-webchat-bridge-plus illustration: switching between web chat and work, and importing conversation history" width="100%">
 </p>
 
 <p align="center">
-  <a href="https://github.com/tony92921/dsh-chat-bridge/releases/latest">Download the latest version</a> ·
+  <a href="https://github.com/tony92921/dsh-webchat-bridge-plus/releases/latest">Download the latest version</a> ·
   <a href="#installation">Installation</a> ·
   <a href="./docs/COMPATIBILITY.md">Compatibility</a> ·
   <a href="./LICENSE">MIT License</a>
@@ -44,21 +44,21 @@ Launch official DSH once to initialize it, then fully quit it (including the tra
 
 ```powershell
 $dsh = Join-Path $env:LOCALAPPDATA 'Programs\DeepSeek Harness\resources\runtime\cli\bin\dsh.cmd'
-& $dsh plugin --profile desktop add dsh-chat-bridge
+& $dsh plugin --profile desktop add dsh-webchat-bridge-plus
 ```
 
-Reopen DSH afterwards. Upgrading uses the same command with `dsh-chat-bridge@latest`.
+Reopen DSH afterwards. Upgrading uses the same command with `dsh-webchat-bridge-plus@latest`.
 
 The npm package ships its build output, so installing it needs no build approval and no extra toolchain.
 
 ### From a GitHub release
 
-Download a package from the [latest release](https://github.com/tony92921/dsh-chat-bridge/releases/latest).
+Download a package from the [latest release](https://github.com/tony92921/dsh-webchat-bridge-plus/releases/latest).
 
 | Platform | File | Status |
 | --- | --- | --- |
-| Windows | `dsh-chat-bridge-1.0.62.tgz` | Work import was confirmed in earlier versions; the new web list still needs desktop validation. |
-| macOS Apple Silicon / Intel | `dsh-chat-bridge-1.0.62-macos.zip` | Source adaptation and packaging are complete; not tested on a Mac. |
+| Windows | `dsh-webchat-bridge-plus-1.1.0.tgz` | Work import was confirmed in earlier versions; the new web list still needs desktop validation. |
+| macOS Apple Silicon / Intel | `dsh-webchat-bridge-plus-1.1.0-macos.zip` | Source adaptation and packaging are complete; not tested on a Mac. |
 
 ### Windows
 
@@ -66,7 +66,7 @@ Launch official DSH once to initialize it, then fully quit it, including the tra
 
 ```powershell
 $dsh = Join-Path $env:LOCALAPPDATA 'Programs\DeepSeek Harness\resources\runtime\cli\bin\dsh.cmd'
-$package = Join-Path $env:USERPROFILE 'Downloads\dsh-chat-bridge-1.0.62.tgz'
+$package = Join-Path $env:USERPROFILE 'Downloads\dsh-webchat-bridge-plus-1.1.0.tgz'
 & $dsh plugin --profile desktop add $package
 ```
 
@@ -92,12 +92,12 @@ The installer uses the CLI inside the selected `.app`. No additional Node, Pytho
 
 The plugin is a portable package; copy it to another machine and install it there:
 
-1. Copy `dsh-chat-bridge-1.0.62.tgz` to the target computer.
+1. Copy `dsh-webchat-bridge-plus-1.1.0.tgz` to the target computer.
 2. On the target, launch the official DSH once to initialize it, then quit completely (including the tray), and install with the same CLI:
 
 ```powershell
 $dsh = Join-Path $env:LOCALAPPDATA 'Programs\DeepSeek Harness\resources\runtime\cli\bin\dsh.cmd'
-& $dsh plugin --profile desktop add '<tgz path>\dsh-chat-bridge-1.0.62.tgz'
+& $dsh plugin --profile desktop add '<tgz path>\dsh-webchat-bridge-plus-1.1.0.tgz'
 ```
 
 3. Reopen DSH and enter the chat panel.
@@ -121,7 +121,7 @@ The Chat / Work control only navigates between surfaces. Your work session and i
 
 - **Capture covers the currently rendered branch and is marked partial.** Unrendered messages in long conversations, other branches, and attachment contents are not automatically retrieved. Review the preview when completeness matters.
 - Capture supports a verified frontend build. Website changes, active generation, unsent drafts, or changing content stop the transfer with a notice.
-- Complete the first sign-in on the official page. The login is written back by the shell's own guest page into a local session snapshot (`~/.dsh/dsh-chat-bridge/session.json`, plus one `.bak` generation), so it survives DSH restarts. The shell mints a fresh guest partition (`dsh-sidebar-browser-<uuid>`) every run, so the login cannot rely on partition persistence; the snapshot covers the page's own site storage and page-visible cookies only — HttpOnly cookies are unreadable from this process and take no part in the restore.
+- Complete the first sign-in on the official page. The login is written back by the shell's own guest page into a local session snapshot (`~/.dsh/dsh-webchat-bridge-plus/session.json`, plus one `.bak` generation), so it survives DSH restarts. The shell mints a fresh guest partition (`dsh-sidebar-browser-<uuid>`) every run, so the login cannot rely on partition persistence; the snapshot covers the page's own site storage and page-visible cookies only — HttpOnly cookies are unreadable from this process and take no part in the restore.
 - The plugin does not read or copy login credentials into DSH sessions, model input, or exported files. Web chat mounts the shell's native browser guest (a real `<webview>`: real page rendering, Chinese IME works directly, no frame-stream/input-forwarding overlay). Normal workspace capabilities apply after you select and import into a work session.
 - Local archives are not encrypted. Import does not estimate model context capacity or shorten the source automatically. Review long or sensitive histories before importing.
 - Limits are 5 MiB for ordinary input, 64 MiB for a complete archive file, and 5,000 structured messages. Oversized input is rejected rather than silently truncated.
@@ -133,7 +133,7 @@ Full history synchronization and attachment contents remain future work. See the
 Fully quit DSH, then on Windows:
 
 ```powershell
-& $dsh plugin --profile desktop remove dsh-chat-bridge
+& $dsh plugin --profile desktop remove dsh-webchat-bridge-plus
 ```
 
 On macOS, from the extracted package directory:
@@ -149,8 +149,8 @@ Uninstalling does not automatically delete local archives or imported work sessi
 Use Node `^22.19.0 || >=24.0.0` and npm with the committed lockfile.
 
 ```sh
-git clone https://github.com/tony92921/dsh-chat-bridge.git
-cd dsh-chat-bridge
+git clone https://github.com/tony92921/dsh-webchat-bridge-plus.git
+cd dsh-webchat-bridge-plus
 npm ci
 npm run verify
 npm run pack
@@ -159,7 +159,7 @@ python scripts/pack-macos.py
 
 Source, tests, fixtures, and packaging scripts are kept in the repository. Dependencies, `lib/`, caches, and `dist/` build artifacts are excluded from Git; downloadable packages live in GitHub Releases.
 
-The current release passes **415 tests across 27 files**, type checking, lint, and builds. Some tests use synthetic DOM and service doubles, so they do not replace Electron or macOS acceptance testing. See the [release review](./docs/RELEASE-1.0.0.md).
+The current release passes **424 个测试 across 27 files**, type checking, lint, and builds. Some tests use synthetic DOM and service doubles, so they do not replace Electron or macOS acceptance testing. See the [release review](./docs/RELEASE-1.0.0.md).
 
 ## License and credits
 

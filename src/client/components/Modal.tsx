@@ -4,7 +4,7 @@
  * so "Esc works" and "focus does not escape" are properties of one component
  * instead of three ad-hoc `<div>`s.
  *
- * @module dsh-chat-bridge/client/components/Modal
+ * @module dsh-webchat-bridge-plus/client/components/Modal
  */
 
 import { useCallback, useEffect, useId, useRef, type ReactNode } from 'react'

@@ -10,7 +10,7 @@
  *     business interfaces**, not DSH SDK methods; no host implementation is
  *     assumed to exist for them.
  *
- * @module dsh-chat-bridge/shared/contracts
+ * @module dsh-webchat-bridge-plus/shared/contracts
  */
 
 import type { ErrorCode, Result } from './errors'

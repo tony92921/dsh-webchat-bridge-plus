@@ -3,7 +3,11 @@ import type { WorkImportReceipt } from '../shared/contracts'
 import { errCode, ok, type Result } from '../shared/errors'
 import { isHistoryReceipt } from '../shared/history-rpc'
 
-const DATABASE = 'dsh-chat-bridge.work-imports.v1'
+/** Current database name. */
+export const RECEIPTS_DATABASE = 'dsh-webchat-bridge-plus.work-imports.v1'
+/** Pre-rename database, adopted once by the storage migration. */
+export const LEGACY_DATABASE = 'dsh-chat-bridge.work-imports.v1'
+const DATABASE = RECEIPTS_DATABASE
 const STORE = 'receipts'
 
 async function connection(): Promise<IDBDatabase> {
@@ -23,7 +27,11 @@ function valid(value: unknown): value is WorkImportReceipt {
   return ['requestId', 'sourceArchiveId', 'sourceFingerprint', 'workspaceId', 'nativeSessionId', 'importedAt']
     .every(key => typeof Reflect.get(value, key) === 'string' && Reflect.get(value, key).length > 0)
     && 'requestId' in value && typeof value.requestId === 'string' && /^[a-zA-Z0-9-]{1,100}$/.test(value.requestId)
-    && 'nativeSessionId' in value && value.nativeSessionId === `session-dsh-chat-bridge-${value.requestId}`
+    // The quoted-draft generation used a branded session id. Accept both the
+    // pre-rename and the current brand so a receipt written before the package
+    // was renamed keeps validating instead of being reported as corrupt.
+    && 'nativeSessionId' in value && (value.nativeSessionId === `session-dsh-chat-bridge-${value.requestId}`
+      || value.nativeSessionId === `session-dsh-webchat-bridge-plus-${value.requestId}`)
     && 'sourceFingerprint' in value && typeof value.sourceFingerprint === 'string' && /^[0-9a-f]{64}$/.test(value.sourceFingerprint)
     && 'importedAt' in value && typeof value.importedAt === 'string' && Number.isFinite(Date.parse(value.importedAt))
     && 'importedRange' in value && value.importedRange === 'full'

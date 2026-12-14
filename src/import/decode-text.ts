@@ -12,7 +12,7 @@
  * `hadBom` is reported so the UI (and the archive reader) can state what was
  * seen. Line endings are never rewritten: CRLF/LF survive decoding untouched.
  *
- * @module dsh-chat-bridge/import/decode-text
+ * @module dsh-webchat-bridge-plus/import/decode-text
  */
 
 import { errCode, ok, type Result } from '../shared/errors'

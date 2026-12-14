@@ -16,7 +16,7 @@
  * database row it writes to, and a renamed export does not overwrite the title
  * of an existing archive.
  *
- * @module dsh-chat-bridge/import/export-archive
+ * @module dsh-webchat-bridge-plus/import/export-archive
  */
 
 import type { ChatSnapshot } from '../shared/contracts'

@@ -6,7 +6,7 @@
  * disabling the plugin leaves no rule behind — nothing else in the plugin is
  * allowed to write to `document.head`.
  *
- * @module dsh-chat-bridge/client/styles/install
+ * @module dsh-webchat-bridge-plus/client/styles/install
  */
 
 import { PLUGIN_STYLES, STYLE_TAG_ID } from './index'

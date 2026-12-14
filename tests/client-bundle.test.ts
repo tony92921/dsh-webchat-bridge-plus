@@ -11,7 +11,7 @@
  * the bundle must not need either.
  *
  * Requires `lib/client.js`; `npm test` builds it first.
- * @module dsh-chat-bridge/tests/client-bundle
+ * @module dsh-webchat-bridge-plus/tests/client-bundle
  */
 
 import { readFileSync } from 'node:fs'
@@ -177,7 +177,7 @@ describe('lazy-CJS registration', () => {
   it('registers exactly one factory under the bare package name', () => {
     const registrations = loadBundle()
     expect(registrations).toHaveLength(1)
-    expect(registrations[0]?.id).toBe('dsh-chat-bridge')
+    expect(registrations[0]?.id).toBe('dsh-webchat-bridge-plus')
     expect(typeof registrations[0]?.factory).toBe('function')
   })
 
@@ -228,7 +228,7 @@ describe('lazy-CJS registration', () => {
     if (registration === undefined) return
     const exports = materialize(registration)
     expect(typeof exports.apply).toBe('function')
-    expect(exports.PANEL_ID).toBe('dsh-chat-bridge')
+    expect(exports.PANEL_ID).toBe('dsh-webchat-bridge-plus')
     expect(exports.inject).toEqual(['slots', 'locale', 'layout', 'sessions', 'workspaces', 'conversation', 'uiWorkspace', 'remote'])
     // The artifact is the module-loader handoff, not a page.
     expect(BUNDLE_SOURCE.startsWith('window.__ModuleLoader__.load(')).toBe(true)
@@ -249,13 +249,13 @@ describe('apply() through public slots', () => {
 
     expect(recorder.dictionaries).toHaveLength(1)
     const dictionary = recorder.dictionaries[0]
-    expect(dictionary?.ns).toBe('dshChatBridge')
+  expect(dictionary?.ns).toBe('dshWebchatBridgePlus')
     expect(Object.keys(dictionary?.dicts.zh ?? {}).toSorted()).toEqual(Object.keys(dictionary?.dicts.en ?? {}).toSorted())
     expect(Object.keys(dictionary?.dicts.en ?? {}).length).toBeGreaterThan(50)
 
     const panel = recorder.registrations.find(registered => registered.options.name === 'main')
-    expect(panel?.options.key).toBe('dsh-chat-bridge')
-    expect(panel?.options.locale).toBe('dshChatBridge')
+    expect(panel?.options.key).toBe('dsh-webchat-bridge-plus')
+  expect(panel?.options.locale).toBe('dshWebchatBridgePlus')
     expect(typeof panel?.component).toBe('function')
 
     // The sidebar footer action seat is intentionally left free (the sidebar
@@ -294,7 +294,7 @@ describe('apply() through public slots', () => {
     const doc = currentDocument()
     expect(doc.head.children).toHaveLength(1)
     const style = doc.head.children[0]
-    expect(style?.dataset.plugin).toBe('dsh-chat-bridge')
+    expect(style?.dataset.plugin).toBe('dsh-webchat-bridge-plus')
     expect(style?.textContent).toContain('.dshcb-root')
     // Every rule is rooted at the plugin's own class: nothing can match host markup.
     for (const selectorLine of (style?.textContent ?? '').split('\n')) {

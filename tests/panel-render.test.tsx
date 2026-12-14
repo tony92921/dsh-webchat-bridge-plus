@@ -8,7 +8,7 @@
  * key throws here instead of reaching a user), the empty production state shows
  * no fixture data, and there is no sendable chat input anywhere.
  *
- * @module dsh-chat-bridge/tests/panel-render
+ * @module dsh-webchat-bridge-plus/tests/panel-render
  */
 
 import { renderToStaticMarkup } from 'react-dom/server'
@@ -69,14 +69,20 @@ function makeController(repository: ArchiveRepository = new MemoryArchiveReposit
 
 /**
  * The framework-injected seats the renderer normally supplies. The components
- * under test never call them (they are the shell's panel-metadata selectors), so
- * a stub satisfies the props contract without a live slot renderer. The workspace
- * seats are deliberately absent: the panel type omits them, and stubbing one here
- * would hide a real dependency if one ever appeared.
+ * under test never call them (they are the shell's panel-metadata selectors and
+ * the renderer's document hooks), so stubs satisfy the props contract without a
+ * live slot renderer. The workspace seats are deliberately absent: the panel type
+ * omits them, and stubbing one here would hide a real dependency if one appeared.
+ *
+ * The document seats are required since DSH 0.2.3-alpha.2, where they joined the
+ * standard props; the static renderer has no document to portal into, which is
+ * exactly the "no portal, no viewport" answer these return.
  */
 const frameworkSeats = {
   usePanelInfo: () => ({ activePanelId: null }),
-} as unknown as Pick<ChatBridgePanelProps, 'usePanelInfo'>
+  useDocumentPortal: () => null,
+  useDocumentViewport: () => ({ width: 1024, height: 768 }),
+} as unknown as Pick<ChatBridgePanelProps, 'usePanelInfo' | 'useDocumentPortal' | 'useDocumentViewport'>
 
 /**
  * Render the panel to static HTML. Hooks require a real render pass, so the

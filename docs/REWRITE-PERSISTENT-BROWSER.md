@@ -2,14 +2,14 @@
 
 > **状态：已被取代（2026-10-09）。** 本文档描述的 Playwright 持久浏览器方案已整体废弃：插件宿主运行在 DSH harness 的 utility process 中，没有 Electron 主进程能力，因此无法解析 guest 的 `webContents`（详见 HANDOFF.md 的 “renderer-only guest” 记录与 CONTRACTS.md 第 27 节）。现行实现回到壳层原生浏览器 guest，并把全部生命周期与读取放到渲染侧；`src/host/browser-engine.ts`、`src/host/guest-engine.ts`、`src/host/browser-host.ts` 与 `playwright-core` 依赖均已删除。本文仅作为历史设计记录保留。
 
-> 目标：dsh-chat-bridge 网页聊天**跨 DSH 重启免登录**，同时保留面板体验（真实页面/气泡、转工作、滚动采集）。
-> 改造前状态已备份：`D:\AI\DeepSeek Harness\backups\dsh-chat-bridge\20261008-211153\`（源码+已装插件+tgz+profile package.json+restore.ps1）。
+> 目标：dsh-webchat-bridge-plus 网页聊天**跨 DSH 重启免登录**，同时保留面板体验（真实页面/气泡、转工作、滚动采集）。
+> 改造前状态已备份：`D:\AI\DeepSeek Harness\backups\dsh-webchat-bridge-plus\20261008-211153\`（源码+已装插件+tgz+profile package.json+restore.ps1）。
 
 ## 背景（机制事实）
 
 - DSH 官方 webview（`dshDesktop.browser`）分区是**进程级内存**（无 `persist:`），主进程 `will-attach-webview` 硬校验分区=租约，**无法持久化、无法换分区** → 登录必然随重启丢失（官方网页聊天同样）。
 - dsh-webchat 的免登录：**宿主进程里跑 Playwright 持久浏览器**（`chromium.launchPersistentContext(磁盘 profile)`），cookie 落盘，与 DSH 进程生死无关。
-- dsh-chat-bridge **已有宿主半边**（`src/index.ts` → `applyHistoryHost`），可扩展。
+- dsh-webchat-bridge-plus **已有宿主半边**（`src/index.ts` → `applyHistoryHost`），可扩展。
 
 ## 架构（与 dsh-webchat 同构）
 
@@ -25,12 +25,12 @@ web GUI（client 半边）                宿主进程（host 半边 = lib/index
                                └────────────────────────────────────┘
 ```
 
-- **host 半边新增**：`src/host/browser-engine.ts` —— 浏览器引擎（launch/登录/profile/评估/导航）+ `/api/dsh-chat-bridge/*` 路由 + 帧流端点；沿用现有 `src/host/history-service.ts` 的宿主注册模式。
+- **host 半边新增**：`src/host/browser-engine.ts` —— 浏览器引擎（launch/登录/profile/评估/导航）+ `/api/dsh-webchat-bridge-plus/*` 路由 + 帧流端点；沿用现有 `src/host/history-service.ts` 的宿主注册模式。
 - **client 半边载体重写**：`src/adapters/desktop-web-carrier.ts` 从"Electron `<webview>`"改为"宿主 RPC + 帧流"（保留 `PresentedWebCarrier`/`WebCarrierPort` 契约，面板其余代码尽量不动）。
 - **复用**：guest 端 reader 脚本（滚动采集 `readRenderedConversation`、历史读取）不变，`executeJavaScript` → `page.evaluate` 一行适配；history RPC、转工作/导入流程、面板 UI、气泡、侧栏切换全部不动。
 - **新依赖**：`playwright-core`（生产依赖；profile 已有该包，npm 会去重）。
 - **安全闸（host 侧补回）**：权限全拒（`browserContext.grantPermissions([])` 思路 + CDP 拦截）、下载拦截（CDP `Browser.setDownloadBehavior` deny / Playwright 无直接拦截→用 `page.on('download')` 丢弃）、导航白名单（仅 `https://chat.deepseek.com` 域）、不落盘任何读取的凭证（profile 目录即凭证，用户已同意）。
-- **数据目录**：`join(process.env.DSH_HOME ?? HOME, '.dsh', 'dsh-chat-bridge', 'browser-profile')`（同 dsh-webchat 惯例）。
+- **数据目录**：`join(process.env.DSH_HOME ?? HOME, '.dsh', 'dsh-webchat-bridge-plus', 'browser-profile')`（同 dsh-webchat 惯例）。
 
 ## 待确认：面板呈现方式（影响工作量与体验）
 

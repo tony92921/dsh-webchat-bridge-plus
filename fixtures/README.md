@@ -4,11 +4,11 @@
 
 ## `manual-history.v1.json`
 
-本插件公开手动历史格式的完整示例（`format: "dsh-chat-bridge.manual-history"`、`schemaVersion: 1`）。
+本插件公开手动历史格式的完整示例（`format: "dsh-webchat-bridge-plus.manual-history"`、`schemaVersion: 1`）。
 
 | 字段 | 必填 | 说明 |
 | --- | --- | --- |
-| `format` | 是 | 固定为 `dsh-chat-bridge.manual-history`。其他值报 `UNSUPPORTED_FORMAT`。 |
+| `format` | 是 | 固定为 `dsh-webchat-bridge-plus.manual-history`。其他值报 `UNSUPPORTED_FORMAT`。 |
 | `schemaVersion` | 是 | 本版本只接受 `1`，其他值报 `UNSUPPORTED_VERSION`。 |
 | `title` | 否 | 标题。缺失时按文件名推导，仍为空则用「导入的聊天」。 |
 | `source` | 否 | 只允许 `url` 与 `conversationId` 两个字段。 |

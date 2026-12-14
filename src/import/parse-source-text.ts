@@ -7,7 +7,7 @@
  * separate messages. The archive is labelled as unverified source text so a
  * later work handoff can present it as clearly-marked reference material.
  *
- * @module dsh-chat-bridge/import/parse-source-text
+ * @module dsh-webchat-bridge-plus/import/parse-source-text
  */
 
 import { errCode, ok, type Result } from '../shared/errors'

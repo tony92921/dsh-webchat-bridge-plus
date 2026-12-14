@@ -6,7 +6,7 @@
  * Unavailable hosts show the pending adapter's disabled state. Capacity stays
  * not-estimated; no token budget or fits-in-context conclusion is invented.
  *
- * @module dsh-chat-bridge/client/components/WorkImportDialog
+ * @module dsh-webchat-bridge-plus/client/components/WorkImportDialog
  */
 
 import type { ReactNode } from 'react'

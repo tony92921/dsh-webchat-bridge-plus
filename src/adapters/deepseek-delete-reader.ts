@@ -9,7 +9,7 @@
  * The scope is deliberately one row. There is no batch mode, no "delete all",
  * and no automatic pass — a wrong click cannot widen into someone's account.
  *
- * @module dsh-chat-bridge/adapters/deepseek-delete-reader
+ * @module dsh-webchat-bridge-plus/adapters/deepseek-delete-reader
  */
 
 /** Options handed to the in-page function. */

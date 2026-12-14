@@ -8,7 +8,7 @@
  * looking at, and "Work" is a navigation action back to the original session
  * surface. It creates nothing and moves nothing.
  *
- * @module dsh-chat-bridge/client/components/ChatBridgePanel
+ * @module dsh-webchat-bridge-plus/client/components/ChatBridgePanel
  */
 
 import { useEffect, useId, useState, type ReactNode } from 'react'
@@ -43,7 +43,7 @@ export type ChatBridgePanelProps =
   // workspaces through its own importer — so it opts out of both rather than
   // threading two unused hooks through every render.
   Omit<PropsRuntime<'main'>, 'useWorkspaces' | 'useWorkspaceAccess'>
-  & PropsLocale<'dshChatBridge'>
+  & PropsLocale<'dshWebchatBridgePlus'>
   & InjectFace<ChatBridgePanelFace>
 
 /**

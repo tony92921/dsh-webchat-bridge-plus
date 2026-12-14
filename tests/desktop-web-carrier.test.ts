@@ -106,7 +106,7 @@ function fakeHost(options: { session?: boolean; storage?: [string, string][]; co
     const path = typeof input === 'string' ? input : String(input)
     const body = typeof init?.body === 'string' && init.body.length > 0 ? JSON.parse(init.body) as Record<string, unknown> : {}
     switch (path) {
-      case '/api/dsh-chat-bridge/session/restore':
+      case '/api/dsh-webchat-bridge-plus/session/restore':
         calls.sessionRestore.push(body)
         // The real host answers exactly like this: its process has no Electron
         // session API, so `ok` is false with an error while the storage payload
@@ -114,11 +114,11 @@ function fakeHost(options: { session?: boolean; storage?: [string, string][]; co
         return options.session === true
           ? json({
             ok: false,
-            error: 'dsh-chat-bridge: this process exposes no Electron session API',
+            error: 'dsh-webchat-bridge-plus: this process exposes no Electron session API',
             cookies: 0, storage: savedStorage, cookie: savedCookie, savedAt: '',
           })
           : json({ ok: true, cookies: 0, storage: [], cookie: '', savedAt: '' })
-      case '/api/dsh-chat-bridge/session/save':
+      case '/api/dsh-webchat-bridge-plus/session/save':
         calls.sessionSave.push({ partition: body.partition, storage: body.storage, cookie: body.cookie })
         return json({ ok: true, cookies: 0, storage: 0, cookie: false, error: '' })
       default: return json({ ok: false, error: 'missing route' }, 404)
@@ -166,14 +166,14 @@ function fixture(options: { withBridge?: boolean; session?: boolean; storage?: [
 
 /** The webview the carrier's guest mounted, or a throw when it did not. */
 function webviewOf(doc: DocumentStub): WebviewStub {
-  const container = doc.querySelector('[data-dsh-chat-bridge="guest"]')
+  const container = doc.querySelector('[data-dsh-webchat-bridge-plus="guest"]')
   const element = container?.children[0]
   if (!(element instanceof WebviewStub)) throw new Error('webview guest was not mounted')
   return element
 }
 
 function containerOf(doc: DocumentStub): ElementStub | null {
-  return doc.querySelector('[data-dsh-chat-bridge="guest"]')
+  return doc.querySelector('[data-dsh-webchat-bridge-plus="guest"]')
 }
 
 /** Mount the panel and let the guest element attach, as the shell does. */
@@ -203,7 +203,7 @@ describe('managed native-guest lifecycle', () => {
     const { carrier, host, doc, bridge } = fixture()
     carrier.mount(host as unknown as HTMLElement); await setImmediate()
     expect(bridge.browser.acquire).toHaveBeenCalledTimes(1)
-    expect(bridge.browser.acquire).toHaveBeenCalledWith('dsh-chat-bridge')
+    expect(bridge.browser.acquire).toHaveBeenCalledWith('dsh-webchat-bridge-plus')
     const container = containerOf(doc)
     // Placement comes from the stylesheet, which only styles `.dshcb-guest`:
     // without the class the container's inline bounds are inert and the guest

@@ -6,6 +6,7 @@ import type { PresentedWebCarrier } from '../adapters/desktop-web-carrier'
 import { DEEPSEEK_WEB_URL } from '../adapters/desktop-web-carrier'
 import type { ChatBridgeController } from './state/controller'
 import { NS } from './locales'
+import { PANEL_ID } from './panel-id'
 import { createModePicker, type ModePicker } from './mode-picker'
 import {
   createSidebarWebRegion, regionAction, REGION_REPLACED_ATTRIBUTE, type SidebarWebRegion,
@@ -132,7 +133,7 @@ export function installDesktopLayout(ctx: Context, controller: ChatBridgeControl
   let queued = false
   let frame = 0
   let active = true
-  const isChat = (): boolean => ctx.layout.panelInfo.getSnapshot().activePanelId === 'dsh-chat-bridge'
+const isChat = (): boolean => ctx.layout.panelInfo.getSnapshot().activePanelId === PANEL_ID
   const chat = (): void => { controller.openChatPanel() }
   const newChat = (): void => { carrier.open({ url: DEEPSEEK_WEB_URL }); chat() }
 

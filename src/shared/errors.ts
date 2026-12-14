@@ -10,7 +10,7 @@
  * locale key, a short technical description, and at most a *field path*. They
  * never carry the imported text, the original export, or a full input dump.
  *
- * @module dsh-chat-bridge/shared/errors
+ * @module dsh-webchat-bridge-plus/shared/errors
  */
 
 /**

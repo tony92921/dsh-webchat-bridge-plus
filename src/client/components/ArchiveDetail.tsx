@@ -7,7 +7,7 @@
  * verified speakers, metadata-only attachments) rather than leaving a blank that
  * could read as "fine".
  *
- * @module dsh-chat-bridge/client/components/ArchiveDetail
+ * @module dsh-webchat-bridge-plus/client/components/ArchiveDetail
  */
 
 import { useId, type ReactNode } from 'react'

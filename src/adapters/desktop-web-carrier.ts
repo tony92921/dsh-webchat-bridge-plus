@@ -12,7 +12,7 @@
 
 import type { CapabilityStatus, WebCarrierPort, WebCarrierTarget, WebConversationCapture } from '../shared/contracts'
 import { errCode, ok, type ArchiveError, type ErrorCode, type Result } from '../shared/errors'
-import { validateWebCapture, WEB_CAPTURE_CANCEL_KEY } from '../import/web-capture'
+import { LEGACY_WEB_CAPTURE_CANCEL_KEYS, validateWebCapture, WEB_CAPTURE_CANCEL_KEY } from '../import/web-capture'
 import { isPlainObject } from '../import/guard'
 import { captureCancelScript, currentConversationScript, waitForReaderClearScript } from './deepseek-page-reader'
 import { webHistoryScript } from './deepseek-history-reader'
@@ -714,7 +714,13 @@ class DesktopWebCarrier implements PresentedWebCarrier {
         // Wait out a previous (possibly canceled) reader before this one starts
         // scrolling, so two walks never fight over the same virtual list. Raced
         // with the abort so a cancel/disposal never hangs on this poll.
-        await Promise.race([this.guest.execute(waitForReaderClearScript(WEB_CAPTURE_CANCEL_KEY)), aborted])
+    // Wait for every slot this plugin has published: a reader left polling the
+    // pre-rename key still holds the page, and starting a second one over it is
+    // the state this guard exists to prevent.
+    await Promise.race([
+      this.guest.execute(waitForReaderClearScript([WEB_CAPTURE_CANCEL_KEY, ...LEGACY_WEB_CAPTURE_CANCEL_KEYS])),
+      aborted,
+    ])
         if (stop.aborted) return captureCanceled()
         const outcome = await Promise.race([this.guest.execute(currentConversationScript(staticOnly)), aborted])
         if (stop.aborted) return captureCanceled()

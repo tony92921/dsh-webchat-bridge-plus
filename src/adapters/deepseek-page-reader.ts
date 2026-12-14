@@ -41,12 +41,16 @@ export function captureCancelScript(cancelKey: string): string {
  * nor assistant wrapper, which the reader reports as `WEB_CAPTURE_UNSUPPORTED`.
  * Waiting here closes that window. Bounded so it can never hang the read.
  */
-export function waitForReaderClearScript(cancelKey: string): string {
+export function waitForReaderClearScript(cancelKeys: string | readonly string[]): string {
+  // A reader started by the previous build of this plugin is still polling its
+  // own slot under the old name, so clearing must watch every key this plugin
+  // has ever published. A single key still arrives as a plain string.
+  const keys = typeof cancelKeys === 'string' ? [cancelKeys] : cancelKeys
   return '(() => new Promise((resolve) => {'
-    + ' const key = ' + JSON.stringify(cancelKey) + ';'
+    + ' const keys = ' + JSON.stringify(keys) + ';'
     + ' const started = Date.now();'
     + ' const tick = () => {'
-    + '   if (globalThis[key] === undefined || Date.now() - started > 3000) { resolve(true); return }'
+    + '   if (keys.every((key) => globalThis[key] === undefined) || Date.now() - started > 3000) { resolve(true); return }'
     + '   setTimeout(tick, 60)'
     + ' };'
     + ' tick()'

@@ -6,7 +6,7 @@
  * All byte limits are UTF-8 byte counts, never string `.length` (which counts
  * UTF-16 code units and would let a 4-byte emoji pass a "5 MiB" gate).
  *
- * @module dsh-chat-bridge/shared/limits
+ * @module dsh-webchat-bridge-plus/shared/limits
  */
 
 /** The MiB unit used by the public limits, spelled out to keep the numbers auditable. */

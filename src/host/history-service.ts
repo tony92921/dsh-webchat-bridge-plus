@@ -9,7 +9,9 @@ import type {} from '@deepseek-ai/dsh-agent-preset-registry'
 import type {} from '@deepseek-ai/dsh-api-session-controller'
 import type {} from '@deepseek-ai/dsh-session-persistence'
 import type { SessionEvent, SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
-import type { MessageId } from '@deepseek-ai/dsh-llm/brand'
+// `/brand` was removed in DSH 0.2.2-rc.2; the identifier constructors stayed on
+// the package root and the brand types moved to `/types`.
+import type { MessageId } from '@deepseek-ai/dsh-llm/types'
 import type { WorkspaceId } from '@deepseek-ai/dsh-workspace'
 import type {} from '@deepseek-ai/dsh-workspace'
 import type { ChatSnapshot, WorkImportReceipt } from '../shared/contracts'
@@ -23,7 +25,7 @@ import {
 
 declare module '@deepseek-ai/dsh-llm' {
   interface MessageSourceMap {
-    'dsh-chat-bridge-history': {
+  'dsh-webchat-bridge-plus-history': {
       kind: typeof HISTORY_SOURCE
       form: 'snapshot'
       sections: { name: string; text: string }[]
@@ -147,7 +149,7 @@ function seedFor(request: HistoryImportRequest, receipt: WorkImportReceipt, iden
       emit({ type: 'assistant/message', time, surfaceOp: 'append', data: {
         turn, step, stream: [],
         message: { role: 'assistant', id: randomUUID() as MessageId, content: [{ type: 'text', text: message.content }],
-          source: { kind: 'model', provider: 'dsh-chat-bridge', model: 'imported-web-chat' } },
+    source: { kind: 'model', provider: 'dsh-webchat-bridge-plus', model: 'imported-web-chat' } },
       } })
     }
     emit({ type: 'step/end', time, data: { turn, step } })
@@ -187,7 +189,7 @@ export class HistoryService extends TypertRemoteService {
   constructor(ctx: Context) {
     super(ctx, HISTORY_SERVICE, { namespace: HISTORY_NAMESPACE })
     this.runtime = { ctx }
-    ctx.effect(() => () => { this.lifetime.abort() }, 'dsh-chat-bridge: history lifetime')
+    ctx.effect(() => () => { this.lifetime.abort() }, 'dsh-webchat-bridge-plus: history lifetime')
   }
 
   async importHistory(request: HistoryImportRequest, signal: AbortSignal): Promise<Result<WorkImportReceipt>> {
@@ -246,13 +248,25 @@ export class HistoryService extends TypertRemoteService {
     let titleNeeded = false
     if (sessions.get(sessionId) !== undefined || stored !== undefined) {
       progress.stage = 'host.inspect'
-      const observed = await sessionController.inspect(sessionId, signal)
-      const prior = existingReceipt(observed.events, request, identity)
-      if (!prior.ok) return prior
-      receipt = prior.value
-      if (receipt === undefined || observed.meta.cwd !== workspace.path) return errCode('WORK_IMPORT_FAILED', 'existing session is not this history import')
-      // A retry must not replace a title the user has changed since the import.
-      titleNeeded = !observed.events.some(event => event.type === 'session/title')
+      // DSH 0.2.2-rc.5 removed `ctx.sessionQuery.inspectSession`, and with it the
+      // synchronous prepared-Session read this branch used to perform. The
+      // replacement the upgrade guide names is a point observation, which works
+      // for a live Session and for a cold one: an existing import is read back
+      // from storage without mounting or resuming it.
+      const observed = await this.runtime.ctx.sessionQuery.observeSession(sessionId, { signal })
+      try {
+        const events = await observed.data.readEvents()
+        const prior = existingReceipt(events, request, identity)
+        if (!prior.ok) return prior
+        receipt = prior.value
+        if (receipt === undefined || observed.header.cwd !== workspace.path) return errCode('WORK_IMPORT_FAILED', 'existing session is not this history import')
+        // A retry must not replace a title the user has changed since the import.
+        titleNeeded = !events.some(event => event.type === 'session/title')
+      } finally {
+        // The observation is a lease over a retained cut; releasing it unpins the
+        // cached cold read. Leaving it would keep this session's log resident.
+        observed[Symbol.dispose]()
+      }
     } else {
       titleNeeded = true
       progress.stage = 'host.preset'
@@ -315,7 +329,7 @@ export class HistoryService extends TypertRemoteService {
 }
 
 export function applyHistoryHost(ctx: Context): HistoryService {
-  ctx.typert.register({ package: 'dsh-chat-bridge', face: 'host', schemas: [],
+    ctx.typert.register({ package: 'dsh-webchat-bridge-plus', face: 'host', schemas: [],
     model: { services: [], events: [], objects: [] }, invocations: HISTORY_DESCRIPTORS })
   return new HistoryService(ctx)
 }

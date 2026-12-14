@@ -1,7 +1,7 @@
 /**
  * Snapshot construction: title resolution, source kinds, preview statistics and
  * the guarantee that the original text survives untouched.
- * @module dsh-chat-bridge/tests/build-snapshot
+ * @module dsh-webchat-bridge-plus/tests/build-snapshot
  */
 
 import { describe, expect, it } from 'vitest'

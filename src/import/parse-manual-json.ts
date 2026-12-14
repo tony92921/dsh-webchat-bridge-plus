@@ -7,7 +7,7 @@
  * re-read it as raw text; the importer never guesses fields and then claims a
  * faithful restore.
  *
- * @module dsh-chat-bridge/import/parse-manual-json
+ * @module dsh-webchat-bridge-plus/import/parse-manual-json
  */
 
 import type { ImportedAttachment, ImportedMessage, MessageRole } from '../shared/contracts'
@@ -27,10 +27,44 @@ import { validateConversationId, validateSourceUrl } from './source-url'
 import { stripLeadingBomChar } from './decode-text'
 
 /** `format` value of the manual-history document. */
-export const MANUAL_HISTORY_FORMAT = 'dsh-chat-bridge.manual-history'
+export const MANUAL_HISTORY_FORMAT = 'dsh-webchat-bridge-plus.manual-history'
+/**
+ * Formats written before the package was renamed.
+ *
+ * These are file contents, not storage keys: a reader may have exported a
+ * history file months ago and expect it to import after the rename. New files
+ * use the current name; old ones stay readable forever.
+ */
+export const LEGACY_MANUAL_HISTORY_FORMATS = ['dsh-chat-bridge.manual-history'] as const
 
 /** `format` value of a full local-archive document (see `archive-file.ts`). */
-export const ARCHIVE_FORMAT = 'dsh-chat-bridge.archive'
+export const ARCHIVE_FORMAT = 'dsh-webchat-bridge-plus.archive'
+/** Archive container format written before the rename; still importable. */
+export const LEGACY_ARCHIVE_FORMATS = ['dsh-chat-bridge.archive'] as const
+
+/**
+ * Whether a `format` value names the manual-history document.
+ *
+ * Both the current and pre-rename names are accepted, so a file a reader
+ * exported before the rename still imports instead of being rejected as an
+ * unsupported format.
+ * @param format - the document's `format` field.
+ * @returns true for either the current or a legacy name.
+ */
+export function acceptsManualHistoryFormat(format: string): boolean {
+  return format === MANUAL_HISTORY_FORMAT
+    || (LEGACY_MANUAL_HISTORY_FORMATS as readonly string[]).includes(format)
+}
+
+/**
+ * Whether a `format` value names the local-archive container.
+ * @param format - the document's `format` field.
+ * @returns true for either the current or a legacy name.
+ */
+export function acceptsArchiveFormat(format: unknown): boolean {
+  return format === ARCHIVE_FORMAT
+    || (typeof format === 'string' && (LEGACY_ARCHIVE_FORMATS as readonly string[]).includes(format))
+}
 
 /** Schema version this build writes and accepts. */
 export const MANUAL_HISTORY_SCHEMA_VERSION = 1
@@ -65,7 +99,7 @@ export interface ParsedManualHistory {
 export function looksLikeArchiveDocument(text: string): boolean {
   const parsed = safeParse(stripLeadingBomChar(text))
   if (!parsed.ok) return false
-  return isPlainObject(parsed.value) && parsed.value.format === ARCHIVE_FORMAT
+  return isPlainObject(parsed.value) && acceptsArchiveFormat(parsed.value.format)
 }
 
 /**
@@ -113,7 +147,7 @@ export function parseManualHistoryJson(text: string): Result<ParsedManualHistory
   if (format === undefined) {
     return errCode('UNSUPPORTED_FORMAT', 'document has no format field', { path: 'format' })
   }
-  if (typeof format !== 'string' || format !== MANUAL_HISTORY_FORMAT) {
+  if (typeof format !== 'string' || !acceptsManualHistoryFormat(format)) {
     return errCode('UNSUPPORTED_FORMAT', 'document format is not the supported manual-history format', {
       path: 'format',
       ...safeLiteralDetail(format),

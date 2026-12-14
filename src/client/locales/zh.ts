@@ -3,7 +3,7 @@
  * `Record` of the English key union, so a missing or stray key is a compile
  * error rather than a raw key shown to the user.
  *
- * @module dsh-chat-bridge/client/locales/zh
+ * @module dsh-webchat-bridge-plus/client/locales/zh
  */
 
 import type { DshChatBridgeLocaleKey } from './en'

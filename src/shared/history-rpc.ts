@@ -5,10 +5,10 @@ import { ERROR_CODES, type Result } from './errors'
 import { validateSnapshot } from '../import/validate-snapshot'
 import { LIMITS, utf8ByteLength } from './limits'
 
-export const HISTORY_SERVICE = 'dshChatBridgeHistory'
-export const HISTORY_NAMESPACE = 'dshChatBridge'
+export const HISTORY_SERVICE = 'dshWebchatBridgePlusHistory'
+export const HISTORY_NAMESPACE = 'dshWebchatBridgePlus'
 export const HISTORY_MODE = 'imported-context' as const
-export const HISTORY_SOURCE = 'dsh-chat-bridge-history' as const
+export const HISTORY_SOURCE = 'dsh-webchat-bridge-plus-history' as const
 
 export interface HistoryImportRequest {
   requestId: string
@@ -22,7 +22,7 @@ export interface HistoryRemote {
 }
 
 declare module '@deepseek-ai/dsh-typert-protocol' {
-  interface TypertRemoteNamespaceMap { dshChatBridge: HistoryRemote }
+interface TypertRemoteNamespaceMap { dshWebchatBridgePlus: HistoryRemote }
 }
 
 /**
@@ -31,7 +31,7 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
  * The id is `session-<requestId>`, and that shape is load-bearing rather than
  * cosmetic: peer plugins that address a session (dsh-delete-turn, for one)
  * validate the id against `^(session-)?<uuid>$`. A branded prefix ahead of the
- * uuid — the earlier `session-dsh-chat-bridge-history-<requestId>` — fails that
+ * uuid — the earlier `session-dsh-webchat-bridge-plus-history-<requestId>` — fails that
  * check, so every such request was rejected with a bare `invalid` (surfaced to
  * the user as "请求无效，请刷新后重试") even though the session itself was fine.
  * Keep the uuid first and untouched.
@@ -83,7 +83,7 @@ function parseResult(value: unknown): Result<WorkImportReceipt> {
 }
 
 export const HISTORY_DESCRIPTORS: readonly InvocationDescriptor[] = [{
-  id: 'dsh-chat-bridge#importHistory.v1', service: HISTORY_SERVICE, namespace: HISTORY_NAMESPACE,
+  id: 'dsh-webchat-bridge-plus#importHistory.v1', service: HISTORY_SERVICE, namespace: HISTORY_NAMESPACE,
   method: 'importHistory', invocation: { kind: 'direct' },
   parameters: [{ name: 'request', wire: 'request', source: 'json',
     codec: { mode: 'strict', typeSymbol: 'HistoryImportRequest.v1', create: () => ({ parse: parseHistoryRequest }) } }],
@@ -91,4 +91,4 @@ export const HISTORY_DESCRIPTORS: readonly InvocationDescriptor[] = [{
   result: { mode: 'strict', typeSymbol: 'HistoryImportResult.v1', create: () => ({ parse: parseResult }), decode: parseResult },
 }]
 
-export const HISTORY_REMOTE: TypertRemoteContribution = { package: 'dsh-chat-bridge', descriptors: HISTORY_DESCRIPTORS }
+export const HISTORY_REMOTE: TypertRemoteContribution = { package: 'dsh-webchat-bridge-plus', descriptors: HISTORY_DESCRIPTORS }

@@ -7,7 +7,7 @@
  * authority, no dangerous scheme. The validated value is what gets stored;
  * the raw text the user pasted stays in `original.text`.
  *
- * @module dsh-chat-bridge/import/source-url
+ * @module dsh-webchat-bridge-plus/import/source-url
  */
 
 import { errCode, ok, type Result } from '../shared/errors'

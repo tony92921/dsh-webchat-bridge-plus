@@ -7,7 +7,7 @@
  * save). When a JSON input fails, the dialog offers an explicit fallback to
  * re-read the same bytes as raw text — the importer never downgrades silently.
  *
- * @module dsh-chat-bridge/client/components/ImportDialog
+ * @module dsh-webchat-bridge-plus/client/components/ImportDialog
  */
 
 import { useRef, type ChangeEvent, type ReactNode } from 'react'

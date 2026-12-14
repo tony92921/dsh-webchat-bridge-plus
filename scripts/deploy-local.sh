@@ -6,17 +6,17 @@
 #
 # The profile installs this plugin from a **fixed-filename tarball**:
 #
-#   "dsh-chat-bridge": "file:.../dist/dsh-chat-bridge-1.0.0.tgz"
+#   "dsh-webchat-bridge-plus": "file:.../dist/dsh-webchat-bridge-plus-1.0.0.tgz"
 #
 # That name never changes, so `npm run pack` alone does not update what the
-# profile will install. Copying a fresh build into node_modules/dsh-chat-bridge
+# profile will install. Copying a fresh build into node_modules/dsh-webchat-bridge-plus
 # looked correct and hash-verified correctly — and was then wiped the next time
 # pnpm re-extracted that tarball (which restarting a plugin triggers), putting
 # 1.0.17 back. A hash check of node_modules cannot catch this, because the wrong
 # thing was the *source of truth*.
 #
 # So a deploy is now four steps, and none of them is optional:
-#   1. overwrite dist/dsh-chat-bridge-1.0.0.tgz with the fresh build;
+#   1. overwrite dist/dsh-webchat-bridge-plus-1.0.0.tgz with the fresh build;
 #   2. sync the lockfile's integrity hash AND version for that entry;
 #   3. unpack the tarball into the profile;
 #   4. verify the deployed tree really is this version.
@@ -33,10 +33,10 @@ set -uo pipefail
 
 cd "$(dirname "$0")/.." || exit 1
 VERSION=$(node -p "require('./package.json').version")
-TARBALL="dist/dsh-chat-bridge-${VERSION}.tgz"
-INSTALL_TARBALL="dist/dsh-chat-bridge-1.0.0.tgz"
+TARBALL="dist/dsh-webchat-bridge-plus-${VERSION}.tgz"
+INSTALL_TARBALL="dist/dsh-webchat-bridge-plus-1.0.0.tgz"
 PROFILE="${2:-$HOME/.dsh/profiles/desktop}"
-TARGET="${1:-$PROFILE/node_modules/dsh-chat-bridge}"
+TARGET="${1:-$PROFILE/node_modules/dsh-webchat-bridge-plus}"
 
 if [ ! -f "$TARBALL" ]; then echo "missing $TARBALL — run npm run pack first" >&2; exit 1; fi
 
@@ -53,7 +53,7 @@ echo "install tarball -> $INSTALL_TARBALL ($VERSION)"
 LOCK="$PROFILE/pnpm-lock.yaml"
 if [ -f "$LOCK" ]; then
   integrity=$(node -e "const{createHash}=require('crypto');const fs=require('fs');console.log('sha512-'+createHash('sha512').update(fs.readFileSync(process.argv[1])).digest('base64'))" "$INSTALL_TARBALL")
-  key="dsh-chat-bridge@file:"
+  key="dsh-webchat-bridge-plus@file:"
   if grep -q "$key" "$LOCK"; then
     cp "$LOCK" "$LOCK.bak-$(date +%Y%m%d-%H%M%S)"
     # Rewrite only this entry: its resolution line and its version line.
@@ -83,7 +83,7 @@ STAMP=$(date +%Y%m%d-%H%M%S)
 BACKUP="dist/deploy-backup-${STAMP}"
 if [ -d "$TARGET" ]; then
   mkdir -p "$BACKUP"
-  cp -a "$TARGET" "$BACKUP/dsh-chat-bridge"
+  cp -a "$TARGET" "$BACKUP/dsh-webchat-bridge-plus"
   echo "backed up current deployment to $BACKUP"
 fi
 
@@ -129,4 +129,4 @@ echo "version check: on disk=$deployed install tarball=$installed expected=$VERS
 if [ "$deployed" != "$VERSION" ]; then echo "deployed tree is $deployed, not $VERSION" >&2; exit 1; fi
 if [ "$installed" != "$VERSION" ]; then echo "install tarball is $installed, not $VERSION" >&2; exit 1; fi
 
-echo "deployed dsh-chat-bridge ${VERSION} -> ${TARGET}"
+echo "deployed dsh-webchat-bridge-plus ${VERSION} -> ${TARGET}"

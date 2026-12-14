@@ -6,7 +6,7 @@
  * `LocaleNamespaceMap` augmentation makes the framework-injected `t` seat
  * reject an unknown key at compile time.
  *
- * @module dsh-chat-bridge/client/locales/en
+ * @module dsh-webchat-bridge-plus/client/locales/en
  */
 
 export const en = {

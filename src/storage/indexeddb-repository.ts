@@ -18,7 +18,7 @@
  * archive is safe when it is not). A corrupt or unknown-version record is
  * reported and never auto-deleted; the rest of the archive list stays usable.
  *
- * @module dsh-chat-bridge/storage/indexeddb-repository
+ * @module dsh-webchat-bridge-plus/storage/indexeddb-repository
  */
 
 import type {
@@ -36,7 +36,14 @@ import { normalizeTitle } from '../import/title'
 import { validateSnapshot } from '../import/validate-snapshot'
 
 /** Database name; versioned so a future schema change is an explicit migration. */
-export const DATABASE_NAME = 'dsh-chat-bridge.archives.v1'
+export const DATABASE_NAME = 'dsh-webchat-bridge-plus.archives.v1'
+
+/**
+ * Name this database had before the package was renamed from
+ * `dsh-chat-bridge`. Read once by {@link migrateLegacyDatabases}; kept as its
+ * own constant so a future rename cannot silently change what is adopted.
+ */
+export const LEGACY_DATABASE_NAME = 'dsh-chat-bridge.archives.v1'
 
 /** Schema version of the database (independent of the snapshot schema version). */
 export const DATABASE_VERSION = 1

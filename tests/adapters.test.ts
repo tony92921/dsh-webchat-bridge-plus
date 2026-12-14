@@ -1,7 +1,7 @@
 /**
  * The three seam adapters: navigation through the public layout API, the web
  * carrier placeholder, and their disposal behaviour.
- * @module dsh-chat-bridge/tests/adapters
+ * @module dsh-webchat-bridge-plus/tests/adapters
  */
 
 import { describe, expect, it, vi } from 'vitest'

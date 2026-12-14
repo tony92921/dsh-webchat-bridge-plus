@@ -17,7 +17,7 @@
  * goal is that code reads like code, and a wrong guess must only ever mis-colour
  * a token, never drop or reorder a character.
  *
- * @module dsh-chat-bridge/client/markdown
+ * @module dsh-webchat-bridge-plus/client/markdown
  */
 
 import { createElement, Fragment, type ReactNode } from 'react'

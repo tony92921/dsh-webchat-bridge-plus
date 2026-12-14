@@ -2,7 +2,7 @@
  * Archive repository behaviour: real IndexedDB (via `fake-indexeddb`) for the
  * production implementation, plus the contract checks that must hold for any
  * implementation.
- * @module dsh-chat-bridge/tests/repository
+ * @module dsh-webchat-bridge-plus/tests/repository
  */
 
 import { IDBFactory } from 'fake-indexeddb'
@@ -88,11 +88,11 @@ describe('IndexedDbArchiveRepository', () => {
     const repository = expectOk(await openArchiveRepository(new IDBFactory()))
     const a = expectOk(await buildImport({
       format: 'json',
-      text: JSON.stringify({ format: 'dsh-chat-bridge.manual-history', schemaVersion: 1, messages: [{ id: 'a', role: 'user', content: 'x' }] }),
+      text: JSON.stringify({ format: 'dsh-webchat-bridge-plus.manual-history', schemaVersion: 1, messages: [{ id: 'a', role: 'user', content: 'x' }] }),
     })).snapshot
     const b = expectOk(await buildImport({
       format: 'json',
-      text: JSON.stringify({ format: 'dsh-chat-bridge.manual-history', schemaVersion: 1, messages: [{ id: 'a', role: 'user', content: 'x' }] }, null, 2),
+      text: JSON.stringify({ format: 'dsh-webchat-bridge-plus.manual-history', schemaVersion: 1, messages: [{ id: 'a', role: 'user', content: 'x' }] }, null, 2),
     })).snapshot
     expect(expectOk(await repository.save(a)).duplicate).toBe(false)
     expect(expectOk(await repository.save(b)).duplicate).toBe(false)
@@ -168,7 +168,7 @@ describe('IndexedDbArchiveRepository', () => {
   })
 
   it('uses the documented database name', () => {
-    expect(DATABASE_NAME).toBe('dsh-chat-bridge.archives.v1')
+    expect(DATABASE_NAME).toBe('dsh-webchat-bridge-plus.archives.v1')
   })
 
   it('rejects a snapshot whose fingerprint does not match its text', async () => {

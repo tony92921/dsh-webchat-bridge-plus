@@ -12,7 +12,7 @@
  * standalone, so the list is restated here and must be re-verified against the
  * source when the DSH baseline changes.
  *
- * @module dsh-chat-bridge/build/platform-externals
+ * @module dsh-webchat-bridge-plus/build/platform-externals
  */
 
 /** Baseline module-table rows every dynamic client bundle resolves against. */

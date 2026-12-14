@@ -6,7 +6,7 @@
  * way to express it, and it keeps the state object's shape meaningful to
  * `useSyncExternalStore` consumers.
  *
- * @module dsh-chat-bridge/client/state/immutable
+ * @module dsh-webchat-bridge-plus/client/state/immutable
  */
 
 /**

@@ -4,7 +4,7 @@
  * Errors are rendered with `role="alert"` so a screen reader announces them and
  * the failure is never a silent no-op.
  *
- * @module dsh-chat-bridge/client/components/Notices
+ * @module dsh-webchat-bridge-plus/client/components/Notices
  */
 
 import type { ReactNode } from 'react'

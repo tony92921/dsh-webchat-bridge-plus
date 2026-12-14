@@ -1,7 +1,7 @@
 /**
  * Plain text and Markdown input: one unverified block, never a guessed
  * conversation.
- * @module dsh-chat-bridge/tests/source-text
+ * @module dsh-webchat-bridge-plus/tests/source-text
  */
 
 import { describe, expect, it } from 'vitest'
