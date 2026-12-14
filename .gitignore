@@ -1,6 +1,9 @@
 node_modules/
 lib/
 dist/
+# `npm pack` without --pack-destination drops the tarball in the repo root;
+# release artifacts belong in dist/ and on the GitHub release, not in history.
+/*.tgz
 *.log
 .vitest/
 .cache/
