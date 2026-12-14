@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.1 - point the published metadata back at the renamed repository (2026-12-14)
+
+- The 1.1.0 manifest still carried repository, homepage and bugs URLs for the old `dsh-chat-bridge` repository, which has since been deleted. npm and both markets read those fields, so every link on the package page was a 404 and download attribution could not follow the release.
+- All three now name `dsh-webchat-bridge-plus`. No runtime code changed.
 ## 1.1.0 - renamed to dsh-webchat-bridge-plus, with a migration for what already exists (2026-12-14)
 
 - The package, its GitHub repository and its npm name are now `dsh-webchat-bridge-plus`. Every internal identifier moved with it: the main-panel id, the locale namespace, the Remote service and namespace, the archive and receipt databases, the saved-login path and the injected stylesheet marker.
