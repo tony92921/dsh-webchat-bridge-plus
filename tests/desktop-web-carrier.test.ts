@@ -606,6 +606,30 @@ describe('managed native-guest lifecycle', () => {
     carrier.dispose()
   })
 
+  it('reports a guest read that outran its budget as a timeout, not an unreadable page', async () => {
+    // A long conversation's walk can exceed the guest script budget. That is a
+    // different problem from an unreadable page, and the reader can only act on
+    // it if the timeout is its own code rather than the generic unavailable one.
+    const { carrier, host, doc, replies } = fixture()
+    await mountReady(carrier, host, doc, CHAT)
+    replies.capture = { ok: false, code: 'WEB_CAPTURE_TIMEOUT' }
+    const result = await carrier.captureCurrent!(new AbortController().signal)
+    expectErr(result, 'WEB_CAPTURE_TIMEOUT')
+    carrier.dispose()
+  })
+
+  it('keeps the timeout detail when the guest reports one', async () => {
+    // The budget and elapsed time are what tell a long conversation apart from
+    // a stuck page; they are structural, so they survive the carrier boundary.
+    const { carrier, host, doc, replies } = fixture()
+    await mountReady(carrier, host, doc, CHAT)
+    replies.capture = { ok: false, code: 'WEB_CAPTURE_TIMEOUT', detail: { budgetMs: 540000, elapsedMs: 540100 } }
+    const result = await carrier.captureCurrent!(new AbortController().signal)
+    expectErr(result, 'WEB_CAPTURE_TIMEOUT')
+    if (!result.ok) expect(result.error.detail).toEqual({ budgetMs: 540000, elapsedMs: 540100 })
+    carrier.dispose()
+  })
+
   it('cancels a pending guest read on disposal', async () => {
     const { carrier, host, doc, replies } = fixture()
     await mountReady(carrier, host, doc, CHAT)

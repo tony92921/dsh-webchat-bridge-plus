@@ -96,8 +96,27 @@ function captureCanceled(): Result<never> {
   return errCode('WEB_CAPTURE_CANCELED', 'guest capture was canceled or timed out')
 }
 
+/**
+ * Time budget for one capture scroll walk.
+ *
+ * `captureCurrent` reads the page twice (a full walk, then a static compare),
+ * and the walk's cost is proportional to the conversation length: one step per
+ * half viewport, each waiting only as long as its window takes to draw. A fixed
+ * ceiling is what made a long conversation fail even though the carrier's own
+ * outer budget allowed ten minutes. This replaces it with a budget that never
+ * contradicts the outer signal: the outer 600 s abort still decides when the
+ * whole capture gives up, and this only has to be generous enough not to cut a
+ * legitimate walk short.
+ */
+/**
+ * Largest capture budget; deliberately under the outer 600 s limit so a walk
+ * that is still running is stopped by this timer (with a diagnostic) before
+ * the outer abort fires (without one).
+ */
+const CAPTURE_MAX_BUDGET_MS = 540000
+
 /** The reader's own result envelope, as the guest page returns it. */
-type ReaderEnvelope = { ok?: unknown; code?: unknown; value?: unknown; probe?: unknown; hints?: unknown }
+type ReaderEnvelope = { ok?: unknown; code?: unknown; value?: unknown; probe?: unknown; hints?: unknown; detail?: unknown }
 
 /** History-reader codes the carrier passes through unchanged. */
 const HISTORY_CODES = [
@@ -110,6 +129,10 @@ const CAPTURE_CODES = [
   // The reader reports this when it observes the cancel flag mid-scroll; the
   // caller aborted in that same instant, so `stop.aborted` is checked first.
   'WEB_CAPTURE_CANCELED',
+  // The guest script outran its budget (see `walkBudget`): a conversation too
+  // long to finish, not an unreadable page. Passed through so the reader is
+  // told to retry rather than shown "cannot be read".
+  'WEB_CAPTURE_TIMEOUT',
 ] as const
 /** The reported code when it is one the carrier may pass through, else `fallback`. */
 function readerCode(reported: unknown, allowed: readonly ErrorCode[], fallback: ErrorCode): ErrorCode {
@@ -693,7 +716,19 @@ class DesktopWebCarrier implements PresentedWebCarrier {
     const lifetime = this.lifetime?.signal
     // The injected reader scrolls the virtual list to load every message, so
     // the budget must cover long conversations (each read walks the list twice).
+    // The outer signal bounds the whole capture; the per-walk budget below is
+    // what stops one walk and reports a timeout with its own detail.
     const stop = AbortSignal.any([signal, ...(lifetime === undefined ? [] : [lifetime]), AbortSignal.timeout(600000)])
+    // One walk's budget cannot be derived from DOM rows: a virtual list only
+    // renders the visible window, so the row count is a handful whatever the
+    // conversation length. The outer 600 s abort is the real ceiling; this
+    // budget only has to sit under it so a walk that cannot finish is stopped
+    // here with a timeout detail instead of the outer abort.
+    // One walk's budget is a constant: the DOM cannot size the walk (a virtual
+    // list renders a fixed window, so row count says nothing about the
+    // conversation). The outer 600 s abort is the hard ceiling and this sits
+    // just under it, so a walk that cannot finish stops here with a timeout
+    // detail instead of the outer abort with none.
     const unchanged = (): boolean => this.state.phase === 'ready'
       && this.guest.snapshot().revision === revision && this.generation === generation
     const read = async (staticOnly = false): Promise<Result<WebConversationCapture>> => {
@@ -722,16 +757,29 @@ class DesktopWebCarrier implements PresentedWebCarrier {
       aborted,
     ])
         if (stop.aborted) return captureCanceled()
-        const outcome = await Promise.race([this.guest.execute(currentConversationScript(staticOnly)), aborted])
+        const outcome = await Promise.race([
+          this.guest.execute(currentConversationScript(staticOnly), CAPTURE_MAX_BUDGET_MS),
+          aborted,
+        ])
         if (stop.aborted) return captureCanceled()
         if (!unchanged()) return errCode('WEB_CAPTURE_CHANGED', 'guest changed during capture')
         if (!outcome.ok) {
-          return errCode(readerCode(outcome.error.code, CAPTURE_CODES, 'WEB_CAPTURE_UNAVAILABLE'), 'guest page read failed')
+          // Keep the detail the guest attached (a timeout's budget and elapsed
+          // time): it is what distinguishes "too long to finish" from "page
+          // unreadable", and it is safe to log because it holds no user content.
+          const detail = outcome.error.detail
+          return errCode(readerCode(outcome.error.code, CAPTURE_CODES, 'WEB_CAPTURE_UNAVAILABLE'), 'guest page read failed',
+            detail === undefined ? {} : { detail })
         }
         if (!isPlainObject(outcome.value)) return errCode('WEB_CAPTURE_UNSUPPORTED', 'page returned invalid capture envelope')
         const envelope = outcome.value as ReaderEnvelope
         if (envelope.ok === false) {
-          return errCode(readerCode(envelope.code, CAPTURE_CODES, 'WEB_CAPTURE_UNSUPPORTED'), 'page capture could not complete')
+          // The page-side envelope carries the same structural detail (a
+          // timeout's budget and elapsed time); keep it so the two failure kinds
+          // stay distinguishable after the crossing.
+          const detail = isPlainObject(envelope.detail) ? envelope.detail as Record<string, string | number | boolean> : undefined
+          return errCode(readerCode(envelope.code, CAPTURE_CODES, 'WEB_CAPTURE_UNSUPPORTED'), 'page capture could not complete',
+            detail === undefined ? {} : { detail })
         }
         return envelope.ok === true ? validateWebCapture(envelope.value)
           : errCode('WEB_CAPTURE_UNSUPPORTED', 'page returned invalid capture status')

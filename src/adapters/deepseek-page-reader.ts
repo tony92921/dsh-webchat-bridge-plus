@@ -94,6 +94,46 @@ async function readRenderedConversation(options: PageOptions): Promise<unknown> 
   // Cancellation-aware wait: the caller stops caring the moment the user
   // cancels, so a long settle step must not hold the scroll loop alive.
   const pause = async (ms: number): Promise<boolean> => { await sleep(ms); return !canceled() }
+  /**
+   * The row key of the first rendered message, or `''` when there is none.
+   *
+   * This is the signal that a scroll step actually swapped the virtual list's
+   * window: row *count* never changes (the window is a fixed number of rows),
+   * but the first row's key does. Read through querySelectorAll because a
+   * synthetic page need only provide the collection form.
+   * @returns the first row's key, or an empty string.
+   */
+  const firstRowKeyOf = (): string => {
+    const first = Array.from(document.querySelectorAll<HTMLElement>('.ds-message'))[0]
+    if (first === undefined) return ''
+    return (first.getAttribute('data-virtual-list-item-key') ?? first.textContent ?? '').slice(0, 64)
+  }
+  /**
+   * Wait until the scrolled window has rendered, bounded by a frame cap.
+   *
+   * The old fixed 180 ms wait paid the same cost whether or not the list had
+   * drawn, and was too short exactly when a row was slow. Watching the first
+   * row's key answers the real question, and the cap keeps progress even when
+   * the page will never change (the bottom, or a genuinely unrenderable row).
+   * `before` is captured *before* the scroll so a synchronous render (a test
+   * page, or a fast swap) is already seen as changed on the first look.
+   * @param before - first row key before this step scrolled.
+   * @returns false when the capture was canceled during the wait.
+   */
+  const settle = async (before: string): Promise<boolean> => {
+    const frame = (): Promise<void> => new Promise<void>(resolve => {
+      if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => { resolve() })
+      else setTimeout(resolve, 16)
+    })
+    for (let i = 0; i < 18; i++) {
+      if (canceled()) return false
+      // Already swapped (sync render or a fast frame) — no wait needed.
+      if (firstRowKeyOf() !== before) return true
+      // oxlint-disable-next-line no-await-in-loop
+      await frame()
+    }
+    return !canceled()
+  }
   // With an unsent draft, the website may replace the Stop control with Send while generating.
   if (Array.from(document.querySelectorAll('textarea')).some(input => input.value.trim() !== '')) {
     return finish(failure('WEB_CAPTURE_DRAFT_PRESENT'))
@@ -548,14 +588,19 @@ async function readRenderedConversation(options: PageOptions): Promise<unknown> 
     // same offset while still delivering rows — so the loop walks until the bottom
     // is reached AND a trailing hold confirms nothing more is loading.
     let lastTop = -1
+    // The step stays at half a viewport: the list only ever scrolls downward,
+    // so a row skipped by a larger step is gone for good. Speed instead comes
+    // from waiting only as long as the window actually takes to swap (see
+    // `settle`), not from scrolling farther per step.
     for (let guard = 0; guard < 2500; guard++) {
       const step = Math.max(scrollEl.clientHeight * 0.5, 80)
       const target = Math.min(scrollEl.scrollTop + step, scrollEl.scrollHeight - scrollEl.clientHeight)
+      const before = firstRowKeyOf()
       scrollEl.scrollTop = target
       if (scrollEl.scrollTop === lastTop) break
       lastTop = scrollEl.scrollTop
       // oxlint-disable-next-line no-await-in-loop
-      if (!await pause(180)) return finish(failure('WEB_CAPTURE_CANCELED'))
+      if (!await settle(before)) return finish(failure('WEB_CAPTURE_CANCELED'))
       bad = grab(); exit = done(bad); if (exit !== null) return exit
       if (target >= scrollEl.scrollHeight - scrollEl.clientHeight - 5) break
     }

@@ -42,6 +42,15 @@ export const ERROR_CODES = [
   'WEB_CAPTURE_DRAFT_PRESENT',
   'WEB_CAPTURE_CHANGED',
   'WEB_CAPTURE_CANCELED',
+  /**
+   * The page read ran out of its time budget.
+   *
+   * Separate from {@link WEB_CAPTURE_UNAVAILABLE}: an unattached guest or a
+   * failed script is a different problem from a conversation so long that the
+   * scroll walk cannot finish, and the reader can only act on the second by
+   * being told the read timed out rather than "cannot be read".
+   */
+  'WEB_CAPTURE_TIMEOUT',
   'WEB_HISTORY_UNSUPPORTED',
   'WEB_HISTORY_LOAD_FAILED',
   'WEB_HISTORY_TOO_LARGE',

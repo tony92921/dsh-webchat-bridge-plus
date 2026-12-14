@@ -81,6 +81,7 @@ export const en = {
   'error.WEB_CAPTURE_DRAFT_PRESENT': 'The webpage has an unsent or edited draft. Save it somewhere and clear the input before reading this conversation.',
   'error.WEB_CAPTURE_CHANGED': 'The page or conversation changed during reading. Wait for it to settle and retry.',
   'error.WEB_CAPTURE_CANCELED': 'Reading was canceled or timed out. No work session was created.',
+  'error.WEB_CAPTURE_TIMEOUT': 'Reading this conversation timed out before it finished. The conversation is very long; retry, or import it manually.',
   // Sidebar entry.
   'entry.label': 'Chat',
   'entry.tooltip': 'Open the chat area ({count} local archives)',

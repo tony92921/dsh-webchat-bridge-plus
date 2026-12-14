@@ -191,6 +191,15 @@ export interface ChatBridgeDeps {
   now(): Date
   /** Id source for work-import requests, injectable for tests. */
   newRequestId(): string
+  /**
+   * Optional diagnostic sink for operational failures a reader cannot act on.
+   *
+   * Capture and read failures are invisible without it: a timeout in the
+   * sandboxed page leaves no trace on disk, so the only evidence is gone by the
+   * time the panel shows its message. The sink receives a short line with the
+   * error code and its structural detail — never page content.
+   */
+  log?: (level: 'warn' | 'error', message: string) => void
 }
 
 /** Panel controller. */
@@ -585,6 +594,10 @@ export class ChatBridgeController {
     const failure: ArchiveError = built.ok
       ? errCode('WEB_CAPTURE_UNAVAILABLE', 'page read produced no snapshot').error
       : built.error
+    // A capture failure is otherwise invisible: the reader sees a generic line
+    // and nothing on disk says which step refused. Keep one short diagnostic so
+    // a timeout can be told apart from an unreadable page afterwards.
+    this.deps.log?.('warn', `capture failed: ${failure.code}${failure.detail === undefined ? '' : ` ${JSON.stringify(failure.detail)}`}`)
     this.patch({ capture: { ...pending, ...readyOptions, phase: 'error', error: failure } })
   }
 

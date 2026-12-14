@@ -80,6 +80,7 @@ export const zh: Record<DshChatBridgeLocaleKey, string> = {
   'error.WEB_CAPTURE_DRAFT_PRESENT': '网页有未发送或正在编辑的草稿。请先另行保存草稿并清空输入框，再读取这段对话。',
   'error.WEB_CAPTURE_CHANGED': '读取期间页面或对话发生变化，请等待稳定后重试。',
   'error.WEB_CAPTURE_CANCELED': '读取已取消或超时，没有创建工作会话。',
+  'error.WEB_CAPTURE_TIMEOUT': '这段对话太长，读取在完成前超时。请重试，或改用手动导入。',
   // 侧栏入口。
   'entry.label': '聊天区',
   'entry.tooltip': '打开聊天区（本地档案 {count} 个）',

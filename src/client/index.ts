@@ -71,6 +71,14 @@ export async function apply(ctx: ClientContext): Promise<void> {
 
   const carrier = createDesktopWebCarrier()
   const translate = ctx.locale.bind(NS)
+  // Diagnostics go through the host's own logger so a failure in the sandboxed
+  // page leaves a line somewhere findable afterwards. `ctx.logger(name)` returns
+  // a named logger; the lookup is optional because the panel must keep working
+  // in a composition that provides no logger service.
+  const logger = ctx.get('logger')?.('dsh-webchat-bridge-plus')
+  const log = (level: 'warn' | 'error', message: string): void => {
+    try { logger?.[level](message) } catch { /* logging must never break reading */ }
+  }
   const controller = new ChatBridgeController({
     // Storage failure is surfaced, never downgraded to a memory repository: a
     // user must not be told an archive is saved when it is not.
@@ -98,6 +106,7 @@ export async function apply(ctx: ClientContext): Promise<void> {
     download: downloadTextFile,
     now: () => new Date(),
     newRequestId: defaultRequestId,
+    log,
   })
   ctx.effect(() => () => { controller.dispose() }, 'dsh-webchat-bridge-plus: controller')
   ctx.effect(() => installDesktopLayout(ctx, controller, carrier), 'dsh-webchat-bridge-plus: desktop chrome')

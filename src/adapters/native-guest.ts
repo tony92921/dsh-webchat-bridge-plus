@@ -55,7 +55,13 @@ const CONTAINER_ATTR = 'data-dsh-webchat-bridge-plus="guest"'
 const ATTACH_TIMEOUT_MS = 15000
 /** Upper bound for one host session call (never blocks the panel). */
 const SESSION_TIMEOUT_MS = 5000
-/** Upper bound for one guest script (the page readers walk long lists). */
+/**
+ * Upper bound for one guest script that is not a capture scroll walk.
+ *
+ * A capture passes its own budget (see `captureCurrent`), because its cost is
+ * proportional to the conversation length and a fixed ceiling is exactly what
+ * made a long conversation fail with a timeout.
+ */
 const EXECUTE_TIMEOUT_MS = 65000
 /** How often the element is re-read while the panel is mounted (safety net). */
 const RECONCILE_INTERVAL_MS = 1000
@@ -278,10 +284,18 @@ function readAppliedCounts(raw: unknown): { storage: number; cookie: number } | 
   return { storage, cookie }
 }
 
+/** A guest call that ran out of its time budget. */
+class GuestTimeoutError extends Error {
+  constructor(ms: number) {
+    super(`guest call timed out after ${ms}ms`)
+    this.name = 'GuestTimeoutError'
+  }
+}
+
 /** Reject a guest promise that does not settle in time. */
 function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   return new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => { reject(new Error('guest call timed out')) }, ms)
+    const timer = setTimeout(() => { reject(new GuestTimeoutError(ms)) }, ms)
     promise.then(
       value => { clearTimeout(timer); resolve(value) },
       (error: unknown) => { clearTimeout(timer); reject(error instanceof Error ? error : new Error(messageOf(error))) },
@@ -934,9 +948,18 @@ class NativeGuestImpl implements NativeGuest {
     if (this.disposed || guest === undefined || !this.attached) {
       return errCode('WEB_CAPTURE_UNAVAILABLE', 'the guest page is not attached')
     }
+    const started = Date.now()
     try {
       return ok(await withTimeout(Promise.resolve(guest.element.executeJavaScript(script)), timeoutMs))
-    } catch {
+    } catch (error: unknown) {
+      if (error instanceof GuestTimeoutError) {
+        // Report the budget it actually had and how long it ran: that pair is
+        // what tells a long conversation apart from a stuck page, and it is
+        // the only diagnostic the reader can act on.
+        return errCode('WEB_CAPTURE_TIMEOUT', 'the guest script exceeded its time budget', {
+          detail: { budgetMs: timeoutMs, elapsedMs: Date.now() - started },
+        })
+      }
       return errCode('WEB_CAPTURE_UNAVAILABLE', 'guest script evaluation failed')
     }
   }

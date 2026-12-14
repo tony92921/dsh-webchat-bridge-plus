@@ -4,6 +4,7 @@ import { currentConversationScript } from '../src/adapters/deepseek-page-reader'
 import { buildWebImport } from '../src/import/build-snapshot'
 import { parseArchiveDocument, serializeArchiveDocument } from '../src/import/export-archive'
 import { validateWebCapture, WEB_CAPTURE_ADAPTER, WEB_CAPTURE_CANCEL_KEY } from '../src/import/web-capture'
+import { readFileSync } from 'node:fs'
 import { expectErr, expectOk } from './helpers'
 
 const capture = { adapter: WEB_CAPTURE_ADAPTER, url: 'https://chat.deepseek.com/a/synthetic', title: 'Synthetic capture',
@@ -248,6 +249,22 @@ function runReader(fixture: PageFixture): Promise<unknown> {
 }
 
 describe('scrolled virtual-list capture', () => {
+  it('settles on the swapped window instead of sleeping a fixed time per step', () => {
+    // The walk used to sleep 180 ms on every step whether or not the list had
+    // drawn, which is why a very long conversation ran out of its budget before
+    // the scroll reached the bottom. It now waits for the first row's list key
+    // to change, which is the swap itself. This guards the shape: a fixed sleep
+    // reintroduced into the walk would silently bring the timeout back.
+    const source = readFileSync('src/adapters/deepseek-page-reader.ts', 'utf8')
+    const start = source.indexOf('for (let guard = 0')
+    const end = source.indexOf('Hold at the bottom', start)
+    expect(start).toBeGreaterThan(-1)
+    expect(end).toBeGreaterThan(start)
+    const walk = source.slice(start, end)
+    expect(walk).toContain('settle(')
+    expect(walk).not.toContain('pause(180)')
+  })
+
   it('walks the virtual list and collects every message in order', async () => {
     const messages = [
       { id: '1', role: 'user' as const, content: 'one' },
@@ -275,6 +292,7 @@ describe('scrolled virtual-list capture', () => {
     expect(value.messages.map(m => m.content)).toEqual(messages.map(m => m.content))
     expect(value.messages[0]?.role).toBe('user')
   })
+
 
   it('keeps the legacy single-pass read when no virtual list exists', async () => {
     const fixture = scrolledPage([

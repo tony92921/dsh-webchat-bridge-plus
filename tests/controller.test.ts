@@ -12,7 +12,7 @@ import { createPendingWebCarrier } from '../src/adapters/pending-web-carrier'
 import { createPendingWorkImporter } from '../src/adapters/pending-work-importer'
 import { ChatBridgeController } from '../src/client/state/controller'
 import { MemoryArchiveRepository } from '../src/storage/memory-repository'
-import { ok, type Result } from '../src/shared/errors'
+import { errCode, ok, type Result } from '../src/shared/errors'
 import type { ArchiveRepository } from '../src/shared/contracts'
 import { LIMITS } from '../src/shared/limits'
 import { expectOk, readFixture } from './helpers'
@@ -299,6 +299,33 @@ describe('navigation and work seam', () => {
     expect(controller.getSnapshot().navigationError?.code).toBe('NAVIGATION_UNAVAILABLE')
     controller.clearNavigationError()
     expect(controller.getSnapshot().navigationError).toBeUndefined()
+  })
+
+  it('logs a failed capture with its code so a timeout is traceable afterwards', async () => {
+    // A capture failure otherwise leaves nothing behind: the in-page reader runs
+    // in the sandbox and its failure never reaches disk. The controller sends a
+    // short line to the injected sink, carrying the code and no page content.
+    const logged: { level: string; message: string }[] = []
+    const carrier = {
+      capability: { state: 'available', code: 'TEST', noteKey: 'test' },
+      open: () => ok(undefined),
+      captureCurrent: async () => errCode('WEB_CAPTURE_TIMEOUT', 'the guest script exceeded its time budget'),
+      dispose: () => {},
+    } as unknown as import('../src/shared/contracts').WebCarrierPort
+    const controller = new ChatBridgeController({
+      openRepository: async () => ok(new MemoryArchiveRepository()),
+      navigation: createDshNavigationPort({ selectPanel: () => {} }, 'dsh-webchat-bridge-plus'),
+      webCarrier: carrier,
+      createWorkImporter: repo => createPendingWorkImporter(repo),
+      download: () => {},
+      now: () => NOW,
+      newRequestId: () => 'r',
+      log: (level, message) => { logged.push({ level, message }) },
+    })
+    await controller.captureWebConversation()
+    expect(controller.getSnapshot().capture?.phase).toBe('error')
+    expect(logged.some(entry => entry.message.includes('WEB_CAPTURE_TIMEOUT'))).toBe(true)
+    controller.dispose()
   })
 
   it('prepares a pending preview and blocks commit without workspace and context acceptance', async () => {

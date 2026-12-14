@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.1.2 - long conversations: a walk that finishes, and a timeout you can act on (2026-12-14)
+
+- A very long conversation failed to export with "the page cannot be read". The read itself was fine: the guest script had a fixed 65-second budget (EXECUTE_TIMEOUT_MS), while the carrier's own outer budget allowed 600 s. The walk over a virtual list costs one half-viewport step per 180 ms, so anything past roughly 180 screens ran out of time before reaching the bottom, and a timeout surfaced as the generic unavailable code.
+- **Budget.** A capture now gives the walk its own budget (540 s), just under the outer 600 s abort: a walk that cannot finish is reported as a timeout with its own detail, instead of being cut off silently by the outer timer.
+- **Speed.** The step no longer sleeps a fixed 180 ms whether or not the list has drawn. It waits for the first row's list key to change &#8212; the swap itself &#8212; and returns as soon as that happens, with a frame cap so the bottom (or an unrenderable row) still makes progress. The step itself stays at half a viewport: the list only scrolls down, so a row skipped by a larger step is gone for good.
+- **Error code.** Timeouts get WEB_CAPTURE_TIMEOUT with its own copy ("this conversation is too long to read before the timeout; retry, or import manually"), and the structural detail (udgetMs, elapsedMs) is carried through the carrier boundary so the two failure kinds stay distinguishable.
+- **Logging.** Capture failures were invisible: the in-page reader runs in a sandbox and nothing reached disk. The controller now sends one short line (code + detail, never page content) to an optional logger, wired to the host's own ctx.logger from the client entry.
+- Verified with 
+pm run verify: 428 tests across 28 files (4 new: timeout code passthrough, timeout detail, the settle shape guard, and the controller's log line). The virtual-list capture tests also run faster: the 14-message walk dropped from ~2.6 s to ~1.6 s.
 ## 1.1.1 - point the published metadata back at the renamed repository (2026-12-14)
 
 - The 1.1.0 manifest still carried repository, homepage and bugs URLs for the old `dsh-chat-bridge` repository, which has since been deleted. npm and both markets read those fields, so every link on the package page was a 404 and download attribution could not follow the release.
