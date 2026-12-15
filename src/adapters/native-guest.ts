@@ -37,7 +37,8 @@
 
 import type { CapabilityStatus } from '../shared/contracts'
 import { errCode, ok, type ArchiveError, type Result } from '../shared/errors'
-import { acceptedUrl, BROWSER_API, DEEPSEEK_WEB_URL } from '../shared/browser-protocol'
+import { acceptedUrl, BROWSER_API, DEEPSEEK_WEB_URL, OFFICIAL_ORIGIN } from '../shared/browser-protocol'
+import { readLoginConsent, writeLoginConsent } from '../storage/login-consent'
 
 /** Storage identity: one guest partition per identity, per app run. */
 const STORAGE_IDENTITY = 'dsh-webchat-bridge-plus'
@@ -99,6 +100,12 @@ export interface GuestSnapshot {
   restoreFailed: boolean
   /** True while the guest sits on the site's sign-in page. */
   needsLogin?: boolean
+  /**
+   * Whether the reader allows their website login to be persisted on this
+   * machine. False (the default) means the guest neither reads its storage for
+   * a snapshot nor asks the host to hand a saved login back.
+   */
+  loginConsent: boolean
   error?: ArchiveError
 }
 
@@ -184,6 +191,8 @@ export interface NativeGuest {
   mount(host: HTMLElement): () => void
   open(url: string): Result<undefined>
   reload(): void
+  /** Record the reader's choice about persisting their website login. */
+  setLoginConsent(consented: boolean): void
   dispose(): void
   /** Current guest view; the panel mirrors it through {@link subscribe}. */
   snapshot(): GuestSnapshot
@@ -328,6 +337,7 @@ class NativeGuestImpl implements NativeGuest {
   private restoreAttempts = 0
   private state: GuestSnapshot = {
     phase: 'idle', url: DEEPSEEK_WEB_URL, title: '', rawUrl: '', revision: 0, restoredEntries: 0, restoreFailed: false,
+    loginConsent: readLoginConsent(),
   }
   private readonly listeners = new Set<() => void>()
   private attachWaiters: ((attached: boolean) => void)[] = []
@@ -460,7 +470,13 @@ class NativeGuestImpl implements NativeGuest {
         })
         const onUnload = (): void => {
           // Last chance to keep the login; the host already holds the partition.
-          try { navigator.sendBeacon?.(BROWSER_API.sessionSave, JSON.stringify({ partition: reservation.partition })) } catch { /* going away */ }
+          try {
+            if (this.state.loginConsent === true) {
+              navigator.sendBeacon?.(BROWSER_API.sessionSave, JSON.stringify({
+                partition: reservation.partition, origin: OFFICIAL_ORIGIN, consent: true,
+              }))
+            }
+          } catch { /* going away */ }
         }
         window.addEventListener('beforeunload', onUnload)
         const container = this.container()
@@ -644,9 +660,10 @@ class NativeGuestImpl implements NativeGuest {
    */
   private async restoreGuestSession(partition: string): Promise<GuestState | null> {
     try {
+      if (this.state.loginConsent !== true) return null
       const response = await fetch(BROWSER_API.sessionRestore, {
         method: 'POST', headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ partition }),
+        body: JSON.stringify({ partition, consent: true }),
         signal: AbortSignal.timeout(SESSION_TIMEOUT_MS),
       })
       const payload: unknown = await response.json()
@@ -751,6 +768,9 @@ class NativeGuestImpl implements NativeGuest {
    */
   private mayPersist(guest: GuestRecord | undefined): boolean {
     if (guest === undefined) return false
+    // Without the reader's explicit consent the guest never opens the storage
+    // reader at all, so no login data is ever handed to the host.
+    if (this.state.loginConsent !== true) return false
     if (this.restoreState === 'pending' || this.restoreState === 'restoring' || this.restoreState === 'failed') return false
     try { return !isSignIn(guest.element.getURL()) } catch { return false }
   }
@@ -759,7 +779,9 @@ class NativeGuestImpl implements NativeGuest {
   private async saveGuestSession(withState: boolean, target?: GuestRecord): Promise<void> {
     const guest = target ?? this.guest
     if (guest === undefined || !this.mayPersist(guest)) return
-    const body: { partition: string; storage?: [string, string][]; cookie?: string } = { partition: guest.partition }
+    const body: { partition: string; origin: string; consent: boolean; storage?: [string, string][]; cookie?: string } = {
+      partition: guest.partition, origin: OFFICIAL_ORIGIN, consent: this.state.loginConsent === true,
+    }
     if (withState) {
       try {
         const raw: unknown = await withTimeout(Promise.resolve(guest.element.executeJavaScript(readGuestStateScript())), SESSION_TIMEOUT_MS)
@@ -964,6 +986,22 @@ class NativeGuestImpl implements NativeGuest {
     }
   }
 
+  /**
+   * Record the reader's explicit choice about persisting the website login.
+   *
+   * Turning it off stops all further snapshot reads and writes; a saved snapshot
+   * already on disk is left alone. Turning it on lets the next restore and the
+   * next save carry it.
+   * @param consented - true when the reader agreed to keep their login on this machine.
+   */
+  setLoginConsent(consented: boolean): void {
+    if (this.disposed) return
+    if (this.state.loginConsent === consented) return
+    writeLoginConsent(consented)
+    if (!consented) this.pendingRestore = undefined
+    this.setState(this.base({ loginConsent: consented }))
+  }
+
   dispose(): void {
     if (this.disposed) return
     this.disposed = true
@@ -994,6 +1032,7 @@ class NativeGuestImpl implements NativeGuest {
     revision?: number
     restoredEntries?: number
     restoreFailed?: boolean
+    loginConsent?: boolean
     needsLogin?: boolean
     error?: ArchiveError
   }): GuestSnapshot {
@@ -1006,6 +1045,7 @@ class NativeGuestImpl implements NativeGuest {
       revision: part.revision ?? this.state.revision,
       restoredEntries: part.restoredEntries ?? this.state.restoredEntries,
       restoreFailed: part.restoreFailed ?? this.state.restoreFailed,
+      loginConsent: part.loginConsent ?? this.state.loginConsent,
     }
     const needsLogin = part.needsLogin ?? isSignIn(next.url)
     if (needsLogin) next.needsLogin = true
@@ -1030,6 +1070,7 @@ function sameSnapshot(left: GuestSnapshot, right: GuestSnapshot): boolean {
   if (left.rawUrl !== right.rawUrl) return false
   if (left.restoredEntries !== right.restoredEntries || left.restoreFailed !== right.restoreFailed) return false
   if (left.revision !== right.revision || left.needsLogin !== right.needsLogin) return false
+  if (left.loginConsent !== right.loginConsent) return false
   return left.error?.code === right.error?.code && left.error?.message === right.error?.message
 }
 

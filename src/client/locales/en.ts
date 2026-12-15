@@ -128,7 +128,11 @@ export const en = {
   'web.loadingNoPage': 'the browser guest has reported no page yet',
   'web.restoreApplied': 'wrote back {count} saved login entries',
   'web.restoreFailed': 'the saved login could not be written back; this run will not overwrite it',
-  'web.loginWindow': 'Signed out: complete the sign-in directly in the panel below (the session is saved and survives restarts).',
+  'web.loginWindow': 'Signed out: complete the sign-in directly in the panel below.',
+  // Explicit consent for the saved login snapshot. Without it the plugin neither
+  // reads the page storage nor restores a login.
+  'web.loginConsent': 'Allow saving and restoring the DeepSeek web login on this machine (official site only, non-HttpOnly storage and page-visible cookies), so the sign-in survives restarts.',
+  'web.loginConsentOff': 'Login not saved: no login data is written or restored; you will sign in again after a restart.',
   'capability.webCarrier.desktopRequired': 'Embedded chat requires the official DSH desktop app. Local archive management is still available.',
   'capability.webCarrier.desktop': 'Native browser guest; no workspace binding.',
   'error.DESKTOP_REQUIRED': 'The Desktop Browser bridge is unavailable in this host.',

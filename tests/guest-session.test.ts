@@ -15,8 +15,8 @@ import { Readable } from 'node:stream'
 import type { Context } from '@deepseek-ai/cordis'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
-  adoptLegacySessionFile, applyGuestSessionHost, backupFile, legacySessionFile, readRestorableSnapshot, readSnapshot,
-  setElectronLoader, setSessionFile,
+  adoptLegacySessionFile, applyGuestSessionHost, backupFile, captureCookies, legacySessionFile, readRestorableSnapshot, readSnapshot,
+  restoreCookies, setElectronLoader, setSessionFile,
   writeSnapshot, type ElectronLike, type SessionSnapshot, type StoredCookie,
 } from '../src/host/guest-session'
 import type { WebServerRoute } from '../src/host/http-util'
@@ -24,6 +24,11 @@ import { BROWSER_API } from '../src/shared/browser-protocol'
 
 /** A partition exactly as the shell mints it. */
 const PARTITION = 'dsh-sidebar-browser-0123456789abcdef'
+const ORIGIN = 'https://chat.deepseek.com'
+/** A restore request carrying the reader's explicit consent. */
+const RESTORE = { partition: PARTITION, consent: true }
+/** A save request carrying consent and the official document origin. */
+const SAVE = { partition: PARTITION, consent: true, origin: ORIGIN }
 const TOKEN: [string, string] = ['userToken', '{"value":"synthetic-login","__version":"0"}']
 const SIGNED_OUT: [string, string] = ['userToken', '{"value":null,"__version":"0"}']
 
@@ -133,7 +138,7 @@ describe('guest session routes', () => {
 
   it('ships the saved storage even though the cookie half cannot run', async () => {
     writeSnapshot(snapshotPath(), savedLogin())
-    const result = await call(routesOf().get(BROWSER_API.sessionRestore)!, 'POST', { partition: PARTITION })
+    const result = await call(routesOf().get(BROWSER_API.sessionRestore)!, 'POST', RESTORE)
     // This is the shape a live run produces, and the payload is the login: a
     // client that treats `ok: false` as "nothing to restore" starts signed out
     // on every launch.
@@ -153,9 +158,9 @@ describe('guest session routes', () => {
 
   it('refuses a caller that is not the local frame', async () => {
     const routes = routesOf()
-    const remote = await call(routes.get(BROWSER_API.sessionRestore)!, 'POST', { partition: PARTITION }, '10.0.0.7')
+    const remote = await call(routes.get(BROWSER_API.sessionRestore)!, 'POST', RESTORE, '10.0.0.7')
     expect(remote.status).toBe(403)
-    expect((await call(routes.get(BROWSER_API.sessionSave)!, 'POST', { partition: PARTITION }, '10.0.0.7')).status).toBe(403)
+    expect((await call(routes.get(BROWSER_API.sessionSave)!, 'POST', RESTORE, '10.0.0.7')).status).toBe(403)
   })
 
   it('answers only POST on both routes', async () => {
@@ -168,7 +173,7 @@ describe('guest session routes', () => {
     const routes = routesOf()
     writeSnapshot(snapshotPath(), savedLogin())
     // The unload beacon has no state of its own: it must not erase the login.
-    await call(routes.get(BROWSER_API.sessionSave)!, 'POST', { partition: PARTITION })
+    await call(routes.get(BROWSER_API.sessionSave)!, 'POST', SAVE)
     expect(readSnapshot(snapshotPath())?.storage).toEqual([TOKEN])
     expect(readSnapshot(snapshotPath())?.cookie).toBe('smidV2=synthetic')
   })
@@ -177,41 +182,100 @@ describe('guest session routes', () => {
     const routes = routesOf()
     writeSnapshot(snapshotPath(), savedLogin())
     // A page that reports no storage at all replaces the live file…
-    await call(routes.get(BROWSER_API.sessionSave)!, 'POST', { partition: PARTITION, storage: [], cookie: '' })
+    await call(routes.get(BROWSER_API.sessionSave)!, 'POST', { ...SAVE, storage: [], cookie: '' })
     expect(readSnapshot(snapshotPath())?.storage).toEqual([])
     // …but the generation before it is still on disk, and the restore route
     // hands that back rather than starting the guest with nothing.
     expect(readSnapshot(backupFile(snapshotPath()))?.storage).toEqual([TOKEN])
     expect(readRestorableSnapshot(snapshotPath())?.storage).toEqual([TOKEN])
-    const restored = await call(routes.get(BROWSER_API.sessionRestore)!, 'POST', { partition: PARTITION })
+    const restored = await call(routes.get(BROWSER_API.sessionRestore)!, 'POST', RESTORE)
     expect(restored.body.storage).toEqual([TOKEN])
   })
 
   it('does not rotate the backup for identical saves', async () => {
     const routes = routesOf()
     writeSnapshot(snapshotPath(), savedLogin())
-    await call(routes.get(BROWSER_API.sessionSave)!, 'POST', { partition: PARTITION, storage: [SIGNED_OUT], cookie: '' })
+    await call(routes.get(BROWSER_API.sessionSave)!, 'POST', { ...SAVE, storage: [SIGNED_OUT], cookie: '' })
     const rotated = readFileSync(backupFile(snapshotPath()), 'utf8')
     expect(JSON.parse(rotated).storage).toEqual([TOKEN])
     // The signed-out page keeps reporting the same thing every timer tick: that
     // must not push the last good login out of the backup slot.
-    await call(routes.get(BROWSER_API.sessionSave)!, 'POST', { partition: PARTITION, storage: [SIGNED_OUT], cookie: '' })
+    await call(routes.get(BROWSER_API.sessionSave)!, 'POST', { ...SAVE, storage: [SIGNED_OUT], cookie: '' })
     expect(readFileSync(backupFile(snapshotPath()), 'utf8')).toBe(rotated)
   })
 
-  it('puts the partition cookies back when a session is reachable', async () => {
-    const cookie: StoredCookie = {
-      name: 'ds_session_id', value: 'synthetic', domain: 'chat.deepseek.com', path: '/', secure: true, httpOnly: true,
+  it('restores only official non-HttpOnly cookies, never HttpOnly ones', async () => {
+    const httpOnly: StoredCookie = {
+      name: 'ds_session_id', value: 'secret', domain: 'chat.deepseek.com', path: '/', secure: true, httpOnly: true,
     }
-    writeSnapshot(snapshotPath(), { ...savedLogin(), cookies: [cookie] })
+    const visible: StoredCookie = {
+      name: 'theme', value: 'dark', domain: 'chat.deepseek.com', path: '/', secure: true, httpOnly: false,
+    }
+    writeSnapshot(snapshotPath(), { ...savedLogin(), cookies: [httpOnly, visible] })
     const set = vi.fn(async () => undefined)
     const electron: ElectronLike = {
       session: { fromPartition: () => ({ cookies: { get: async () => [], set } }) },
     }
     setElectronLoader(async () => electron)
-    const result = await call(routesOf().get(BROWSER_API.sessionRestore)!, 'POST', { partition: PARTITION })
+    const result = await call(routesOf().get(BROWSER_API.sessionRestore)!, 'POST', RESTORE)
     expect(result.body.ok).toBe(true)
     expect(result.body.cookies).toBe(1)
-    expect(set).toHaveBeenCalledWith(expect.objectContaining({ name: 'ds_session_id', httpOnly: true, domain: 'chat.deepseek.com' }))
+    expect(set).toHaveBeenCalledTimes(1)
+    expect(set).toHaveBeenCalledWith(expect.objectContaining({ name: 'theme', httpOnly: false, domain: 'chat.deepseek.com' }))
+  })
+
+  it('refuses to hand back a saved login without explicit consent', async () => {
+    writeSnapshot(snapshotPath(), savedLogin())
+    const result = await call(routesOf().get(BROWSER_API.sessionRestore)!, 'POST', { partition: PARTITION })
+    expect(result.body.storage).toEqual([])
+    expect(result.body.cookie).toBe('')
+    expect(String(result.body.error)).toContain('login consent required')
+  })
+
+  it('refuses to record a login without explicit consent', async () => {
+    const routes = routesOf()
+    writeSnapshot(snapshotPath(), savedLogin())
+    const result = await call(routes.get(BROWSER_API.sessionSave)!, 'POST', { partition: PARTITION, origin: ORIGIN, storage: [['userToken', 'changed']], cookie: 'x=1' })
+    expect(result.body.ok).toBe(false)
+    expect(readSnapshot(snapshotPath())?.storage).toEqual([TOKEN])
+  })
+
+  it('refuses a save from a non-official document origin', async () => {
+    const routes = routesOf()
+    writeSnapshot(snapshotPath(), savedLogin())
+    const result = await call(routes.get(BROWSER_API.sessionSave)!, 'POST', { partition: PARTITION, consent: true, origin: 'https://evil.example', storage: [['userToken', 'changed']], cookie: 'x=1' })
+    expect(result.status).toBe(400)
+    expect(readSnapshot(snapshotPath())?.storage).toEqual([TOKEN])
+  })
+
+  it('captures only official-site non-HttpOnly cookies', async () => {
+    const get = vi.fn(async () => [
+      { name: 'official', value: 'v', domain: 'chat.deepseek.com', path: '/', secure: true, httpOnly: false },
+      { name: 'sub', value: 'v', domain: '.deepseek.com', path: '/', secure: true, httpOnly: false },
+      { name: 'other', value: 'v', domain: 'example.com', path: '/', secure: true, httpOnly: false },
+      { name: 'secret', value: 'v', domain: 'chat.deepseek.com', path: '/', secure: true, httpOnly: true },
+    ])
+    const captured = await captureCookies({ get, set: vi.fn(async () => undefined) })
+    // The query is narrowed to the official site and the filter drops HttpOnly
+    // and foreign domains, so no other site's credentials reach the snapshot.
+    expect(get).toHaveBeenCalledWith({ url: 'https://chat.deepseek.com/' })
+    expect(captured.map(cookie => cookie.name)).toEqual(['official', 'sub'])
+    expect(captured.every(cookie => cookie.httpOnly !== true)).toBe(true)
+  })
+
+  it('never writes an HttpOnly or foreign cookie back onto the partition', async () => {
+    const set = vi.fn(async () => undefined)
+    const snapshot: SessionSnapshot = {
+      ...savedLogin(),
+      cookies: [
+        { name: 'a', value: 'v', domain: 'chat.deepseek.com', path: '/', secure: true, httpOnly: true },
+        { name: 'b', value: 'v', domain: 'example.com', path: '/', secure: true, httpOnly: false },
+        { name: 'c', value: 'v', domain: 'chat.deepseek.com', path: '/', secure: true, httpOnly: false },
+      ],
+    }
+    const restored = await restoreCookies({ get: vi.fn(), set }, snapshot)
+    expect(restored).toBe(1)
+    expect(set).toHaveBeenCalledTimes(1)
+    expect(set).toHaveBeenCalledWith(expect.objectContaining({ name: 'c', domain: 'chat.deepseek.com' }))
   })
 })

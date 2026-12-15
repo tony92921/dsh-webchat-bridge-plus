@@ -126,7 +126,10 @@ export const zh: Record<DshChatBridgeLocaleKey, string> = {
   'web.loadingNoPage': '浏览器 guest 尚未报告任何页面',
   'web.restoreApplied': '已写回 {count} 项已保存的登录数据',
   'web.restoreFailed': '已保存的登录数据未能写回，本次不会覆盖存档',
-  'web.loginWindow': '当前未登录：请直接在下方面板中完成登录（登录状态会保存，重启后保持）。',
+  'web.loginWindow': '当前未登录：请直接在下方面板中完成登录。',
+  // 登录快照保存的明确同意。未同意时插件既不读取网页存储，也不恢复登录。
+  'web.loginConsent': '允许在本机保存并恢复 DeepSeek 网页登录状态（仅官方站点的非 HttpOnly 存储与页面可见 Cookie），以便重启后保持登录。',
+  'web.loginConsentOff': '未保存登录：不会写入或恢复登录数据，重启后需要重新登录。',
   'capability.webCarrier.desktopRequired': '内嵌聊天需要官方 DSH 桌面版；本地档案管理仍可使用。',
   'capability.webCarrier.desktop': '使用 DSH 原生浏览器 guest，不绑定工作区。',
   'error.DESKTOP_REQUIRED': '当前环境没有 Desktop Browser 接口。',

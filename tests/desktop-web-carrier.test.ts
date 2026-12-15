@@ -138,7 +138,7 @@ function fakeHost(options: { session?: boolean; storage?: [string, string][]; co
           })
           : json({ ok: true, cookies: 0, storage: [], cookie: '', savedAt: '' })
       case '/api/dsh-webchat-bridge-plus/session/save':
-        calls.sessionSave.push({ partition: body.partition, storage: body.storage, cookie: body.cookie })
+        calls.sessionSave.push({ partition: body.partition, storage: body.storage, cookie: body.cookie, consent: body.consent, origin: body.origin })
         return json({ ok: true, cookies: 0, storage: 0, cookie: false, error: '' })
       default: return json({ ok: false, error: 'missing route' }, 404)
     }
@@ -146,7 +146,16 @@ function fakeHost(options: { session?: boolean; storage?: [string, string][]; co
   return { calls, handler }
 }
 
-function fixture(options: { withBridge?: boolean; session?: boolean; storage?: [string, string][]; cookie?: string } = {}) {
+function fixture(options: { withBridge?: boolean; session?: boolean; storage?: [string, string][]; cookie?: string; consent?: boolean } = {}) {
+  // The saved-login store is the reader's standing consent. A fixture that talks
+  // about session restore/save must opt in explicitly, exactly like a reader.
+  const store = new Map<string, string>()
+  if (options.consent === true) store.set('dsh-webchat-bridge-plus.login-consent.v1', 'true')
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) => store.get(key) ?? null,
+    setItem: (key: string, value: string) => { store.set(key, value) },
+    removeItem: (key: string) => { store.delete(key) },
+  })
   const replies: GuestReplies = { history: { ok: true, value: defaultPage() },
     capture: { ok: true, value: defaultCapture() },
     state: JSON.stringify({ storage: [['synthetic-token', 'synthetic']], cookie: 'synthetic=1' }), pending: undefined }
@@ -742,9 +751,9 @@ describe('managed native-guest lifecycle', () => {
   })
 
   it('restores and saves the guest session through the host', async () => {
-    const { carrier, fake, host, doc } = fixture({ session: true })
+    const { carrier, fake, host, doc } = fixture({ session: true, consent: true })
     const webview = await mountReady(carrier, host, doc, CHAT)
-    expect(fake.calls.sessionRestore).toContainEqual({ partition: PARTITION })
+    expect(fake.calls.sessionRestore).toContainEqual({ partition: PARTITION, consent: true })
     // The host reports `ok: false` (it cannot reach Electron); the storage it
     // ships is still the login, so it must have been written into the page and
     // followed by a reload that boots the page already signed in.
@@ -764,7 +773,7 @@ describe('managed native-guest lifecycle', () => {
   })
 
   it('snapshots a fresh login on a short timer and on an in-page navigation', async () => {
-    const { carrier, fake, host, doc } = fixture({ session: true })
+    const { carrier, fake, host, doc } = fixture({ session: true, consent: true })
     const webview = await mountReady(carrier, host, doc, CHAT)
     // A login typed in and followed by a quick restart must already be recorded:
     // waiting a full interval would lose it.
@@ -782,7 +791,7 @@ describe('managed native-guest lifecycle', () => {
   })
 
   it('writes the saved login only on the official origin, then boots again', async () => {
-    const { carrier, host, doc } = fixture({ session: true })
+    const { carrier, host, doc } = fixture({ session: true, consent: true })
     carrier.mount(host as unknown as HTMLElement)
     await setImmediate()
     const webview = webviewOf(doc)
@@ -802,7 +811,7 @@ describe('managed native-guest lifecycle', () => {
   })
 
   it('retries a write-back that races a navigation and still restores', async () => {
-    const { carrier, host, doc } = fixture({ session: true })
+    const { carrier, host, doc } = fixture({ session: true, consent: true })
     carrier.mount(host as unknown as HTMLElement)
     await setImmediate()
     const webview = webviewOf(doc)
@@ -829,7 +838,7 @@ describe('managed native-guest lifecycle', () => {
   })
 
   it('gives up after a bounded number of transient write-back failures', async () => {
-    const { carrier, fake, host, doc } = fixture({ session: true })
+    const { carrier, fake, host, doc } = fixture({ session: true, consent: true })
     carrier.mount(host as unknown as HTMLElement)
     await setImmediate()
     const webview = webviewOf(doc)
@@ -851,7 +860,7 @@ describe('managed native-guest lifecycle', () => {
   })
 
   it('keeps the saved login on disk when the page refuses the write', async () => {
-    const { carrier, fake, host, doc } = fixture({ session: true })
+    const { carrier, fake, host, doc } = fixture({ session: true, consent: true })
     carrier.mount(host as unknown as HTMLElement)
     await setImmediate()
     const webview = webviewOf(doc)
@@ -872,7 +881,7 @@ describe('managed native-guest lifecycle', () => {
   })
 
   it('treats a writable cookie half as no restore when storage is refused', async () => {
-    const { carrier, fake, host, doc } = fixture({ session: true })
+    const { carrier, fake, host, doc } = fixture({ session: true, consent: true })
     carrier.mount(host as unknown as HTMLElement)
     await setImmediate()
     const webview = webviewOf(doc)
@@ -892,7 +901,7 @@ describe('managed native-guest lifecycle', () => {
   })
 
   it('records again after a cookie-only snapshot restores nothing to write', async () => {
-    const { carrier, fake, host, doc } = fixture({ session: true, storage: [], cookie: 'smidV2=abc; theme=dark' })
+    const { carrier, fake, host, doc } = fixture({ session: true, consent: true, storage: [], cookie: 'smidV2=abc; theme=dark' })
     carrier.mount(host as unknown as HTMLElement)
     await setImmediate()
     const webview = webviewOf(doc)
@@ -915,7 +924,7 @@ describe('managed native-guest lifecycle', () => {
   })
 
   it('never records the sign-in surface over the saved login', async () => {
-    const { carrier, fake, host, doc } = fixture({ session: true })
+    const { carrier, fake, host, doc } = fixture({ session: true, consent: true })
     await mountReady(carrier, host, doc, SIGN_IN)
     expect(carrier.getSnapshot().needsLogin).toBe(true)
     await vi.advanceTimersByTimeAsync(31000)
@@ -925,8 +934,8 @@ describe('managed native-guest lifecycle', () => {
     expect(fake.calls.sessionSave).toHaveLength(0)
   })
 
-  it('keeps DOM readers off page storage; only the login snapshot reads it', async () => {
-    const { carrier, host, doc } = fixture()
+  it('keeps DOM readers off page storage; only a consented login snapshot reads it', async () => {
+    const { carrier, host, doc } = fixture({ consent: true })
     const webview = await mountReady(carrier, host, doc, CHAT)
     const executed = webview.executeJavaScript.mock.calls.map(call => call[0])
     // Readers walk the rendered DOM only. The one storage read is the login
@@ -937,6 +946,39 @@ describe('managed native-guest lifecycle', () => {
     const storageReads = executed.filter(code => code.includes('localStorage'))
     expect(storageReads).toHaveLength(1)
     expect(storageReads[0]).toContain('Object.keys(localStorage)')
+    carrier.dispose()
+  })
+
+  it('reads nothing and saves nothing until the reader consents', async () => {
+    const { carrier, fake, host, doc } = fixture({ session: true })
+    const webview = await mountReady(carrier, host, doc, CHAT)
+    // Default is "no consent": neither the restore call nor the storage reader.
+    expect(fake.calls.sessionRestore).toHaveLength(0)
+    expect(fake.calls.sessionSave).toHaveLength(0)
+    const executed = webview.executeJavaScript.mock.calls.map(call => call[0])
+    expect(executed.filter(code => code.includes('localStorage'))).toHaveLength(0)
+    // The DOM readers still work: only login persistence is gated.
+    expect(executed).toContain(webHistoryScript())
+    await vi.advanceTimersByTimeAsync(31000)
+    expect(fake.calls.sessionSave).toHaveLength(0)
+    carrier.dispose()
+  })
+
+  it('starts restoring and saving after the reader consents', async () => {
+    const { carrier, fake, host, doc } = fixture({ session: true })
+    const webview = await mountReady(carrier, host, doc, CHAT)
+    expect(fake.calls.sessionRestore).toHaveLength(0)
+    carrier.setLoginConsent(true)
+    await setImmediate()
+    // Consent enables the save path; the restore itself is re-armed on the next
+    // guest commit when there is a saved login to hand back.
+    await vi.advanceTimersByTimeAsync(5100)
+    await setImmediate()
+    expect(fake.calls.sessionSave.length).toBeGreaterThan(0)
+    const saved = fake.calls.sessionSave.at(-1)
+    expect(saved?.consent).toBe(true)
+    expect(saved?.origin).toBe('https://chat.deepseek.com')
+    void webview
     carrier.dispose()
   })
 

@@ -39,6 +39,7 @@ import { dirname, join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import { BROWSER_API, type SessionRestoreResponse, type SessionSaveResponse } from '../shared/browser-protocol'
 import { asString, loopbackGuard, readJson, writeJson, type WebServerRoute } from './http-util'
+import { isOfficialCookieDomain, OFFICIAL_ORIGIN } from '../shared/browser-protocol'
 
 /** A partition name the shell issues for a browser guest, and nothing else. */
 export const GUEST_PARTITION = /^dsh-sidebar-browser-[0-9a-f-]{8,}$/
@@ -184,6 +185,17 @@ function isStoredCookie(value: unknown): value is StoredCookie {
     && (typeof cookie.httpOnly === 'boolean' || cookie.httpOnly === undefined)
 }
 
+/**
+ * Only cookies the snapshot is allowed to carry: official chat domains and
+ * never HttpOnly ones. The Electron cookie jar can hold every site the reader
+ * visited; this is the boundary the market review asked for, enforced on both
+ * the write and the read side.
+ */
+function sanitizeCookies(cookies: readonly StoredCookie[]): StoredCookie[] {
+  return cookies.filter(cookie =>
+    isOfficialCookieDomain(cookie.domain) && cookie.httpOnly !== true)
+}
+
 /** Type guard for one `[key, value]` storage entry from the guest. */
 function isStorageEntry(value: unknown): value is [string, string] {
   if (!Array.isArray(value) || value.length !== 2) return false
@@ -221,7 +233,7 @@ export function readSnapshot(file: string): SessionSnapshot | null {
     const parsed: unknown = JSON.parse(readFileSync(file, 'utf8'))
     if (parsed === null || typeof parsed !== 'object') return null
     const record = parsed as Record<string, unknown>
-    const cookies = Array.isArray(record.cookies) ? record.cookies.filter(isStoredCookie) : []
+    const cookies = sanitizeCookies(Array.isArray(record.cookies) ? record.cookies.filter(isStoredCookie) : [])
     const storage = Array.isArray(record.storage) ? record.storage.filter(isStorageEntry) : []
     return {
       version: 1,
@@ -286,7 +298,7 @@ export function writeSnapshot(file: string, snapshot: SessionSnapshot): void {
  */
 export async function restoreCookies(cookies: ElectronSessionLike['cookies'], snapshot: SessionSnapshot): Promise<number> {
   let restored = 0
-  for (const cookie of snapshot.cookies) {
+  for (const cookie of sanitizeCookies(snapshot.cookies)) {
     const domain = cookie.domain
     if (domain === '') continue
     const path = cookie.path !== '' ? cookie.path : '/'
@@ -331,8 +343,11 @@ export async function restoreCookies(cookies: ElectronSessionLike['cookies'], sn
  * @returns plain objects safe to write to disk.
  */
 export async function captureCookies(cookies: ElectronSessionLike['cookies']): Promise<StoredCookie[]> {
-  const list = await cookies.get({})
-  return list.map(cookie => {
+  // Ask only for the official site's jar entries; the partition can hold other
+  // origins (an embedded link, a sign-in redirect), and none of them belong in
+  // this snapshot.
+  const list = await cookies.get({ url: `${OFFICIAL_ORIGIN}/` })
+  return sanitizeCookies(list).map(cookie => {
     const stored: StoredCookie = {
       name: cookie.name,
       value: cookie.value,
@@ -428,6 +443,13 @@ export function applyGuestSessionHost(ctx: Context): void {
           writeJson(res, 400, { ok: false, error: 'dsh-webchat-bridge-plus: not a browser-guest partition' })
           return
         }
+        // No login snapshot is handed back without the reader's explicit consent.
+        // An empty answer keeps the panel's shape stable and leaves the saved
+        // snapshot on disk untouched.
+        if (body.consent !== true) {
+          writeJson(res, 200, { ok: false, error: 'dsh-webchat-bridge-plus: login consent required', cookies: 0, storage: [], cookie: '', savedAt: '' })
+          return
+        }
         // Adopt a pre-rename login on this first read, so a reader who upgrades
         // does not have to sign in to the website again.
         adoptLegacySessionFile()
@@ -469,6 +491,19 @@ export function applyGuestSessionHost(ctx: Context): void {
         const partition = asString(body.partition) ?? ''
         if (!GUEST_PARTITION.test(partition)) {
           writeJson(res, 400, { ok: false, error: 'dsh-webchat-bridge-plus: not a browser-guest partition' })
+          return
+        }
+        // Persisting a login needs the reader's explicit consent. Without it the
+        // previous snapshot is left exactly as it was.
+        if (body.consent !== true) {
+          writeJson(res, 200, { ok: false, cookies: 0, storage: 0, cookie: false, error: 'dsh-webchat-bridge-plus: login consent required' })
+          return
+        }
+        // The handover must come from the official site document: a different
+        // origin is refused before anything is read or written.
+        const origin = asString(body.origin) ?? ''
+        if (origin !== OFFICIAL_ORIGIN) {
+          writeJson(res, 400, { ok: false, cookies: 0, storage: 0, cookie: false, error: 'dsh-webchat-bridge-plus: unsupported origin' })
           return
         }
         const file = sessionFile()

@@ -39,6 +39,8 @@ export interface WebCarrierState {
   restoreFailed: boolean
   /** True while the guest shows the site's sign-in surface. */
   needsLogin?: boolean
+  /** Whether the reader allows their website login snapshot to be persisted. */
+  loginConsent?: boolean
   error?: ArchiveError
   /** What the delete reader observed on the page when it refused, for the panel. */
   probe?: string
@@ -55,6 +57,8 @@ export interface WebCarrierState {
 /** DOM-facing adapter is separate from the portable business Port. */
 export interface PresentedWebCarrier extends WebCarrierPort {
   readonly history: WebHistoryPort
+  /** Record the reader's choice about persisting their website login. */
+  setLoginConsent(consented: boolean): void
   getSnapshot(): WebCarrierState
   subscribe(listener: () => void): () => void
   mount(host: HTMLElement): () => void
@@ -332,6 +336,7 @@ class DesktopWebCarrier implements PresentedWebCarrier {
     }
     if (guest.title !== '') next.title = guest.title
     if (guest.needsLogin === true) next.needsLogin = true
+    next.loginConsent = guest.loginConsent === true
     if (guest.error !== undefined) next.error = guest.error
     if (guest.phase === 'ready') this.pending = guest.url
     this.patch(next)
@@ -663,6 +668,14 @@ class DesktopWebCarrier implements PresentedWebCarrier {
    * cycles. Since the reload is going to produce a `ready` within a second anyway,
    * the press-time read bought nothing and cost a visible flicker.
    */
+  setLoginConsent(consented: boolean): void {
+    if (this.disposed) return
+    this.guest.setLoginConsent(consented)
+    // The guest mirrors the new value through subscribe; mirror once so an
+    // immediate repaint sees it even when the guest snapshot is unchanged.
+    this.mirror()
+  }
+
   reload(): void {
     if (this.disposed) return
     this.resyncPending = true

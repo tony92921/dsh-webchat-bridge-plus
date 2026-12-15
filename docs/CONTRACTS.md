@@ -527,4 +527,13 @@ interface ArchiveRepository {
 
 **回归测试（`tests/capture-preset.test.ts`）**：默认模式被预选中；已知 id 可切换、不在名单里的 id 被拒；名单读不到时仍进入 `ready` 且 `presetId` 为空、`presetError` 有值；信封携带合法 preset、缺省时键不存在、非法 id 与多余键被拒（snapshot 经真实 `buildWebImport` 生成，不用手写假数据）。
 
+**登录快照的采集边界与明确同意（1.1.8）**
+
+市场审核指出「当前发布包保存的登录数据超出了说明范围」，要求**限制采集与恢复的站点和分区、排除 HttpOnly Cookie、并在保存前取得明确同意**。三项都已落到代码里：
+
+- **只限官方站点与 guest 分区**：`captureCookies()` 只向 Electron 查询 `https://chat.deepseek.com/` 的 Cookie（传 `url` 查询，不再读整个分区 jar）；`isOfficialCookieDomain()` 再按域名过滤（`chat.deepseek.com` 与 `.deepseek.com`）；分区仍由 `GUEST_PARTITION` 正则限定为壳层签发的 `dsh-sidebar-browser-*`。保存请求必须携带 `origin: https://chat.deepseek.com`，否则 400。
+- **排除 HttpOnly**：`sanitizeCookies()` 在 `captureCookies()`、`readSnapshot()`、`restoreCookies()` 三处同时剔除 `httpOnly === true` 的 Cookie；读取历史快照时也过滤，旧文件里的 HttpOnly 条目不会再被写回分区。
+- **保存与恢复都需要明确同意**：客户端 `src/storage/login-consent.ts` 记录读者选择（默认 false）；WebChat 面板提供勾选框。未同意时：guest 不加载存储读取脚本、不发 `session/restore` 请求、`mayPersist()` 拒绝一切快照写入（含定时器、`did-finish-load`、unload beacon）；宿主路由对缺 `consent: true` 的 restore/save 直接拒绝（restore 返回空载荷并带 `login consent required`，save 不写盘并返回 `ok: false`）。同意后保存请求携带 `consent: true` 与 `origin`。
+- 回归测试：`tests/guest-session.test.ts`（16 个）覆盖仅采官方非 HttpOnly Cookie、只写回非 HttpOnly 与官方域名、无同意拒绝、非官方来源拒绝；`tests/desktop-web-carrier.test.ts`（43 个）覆盖默认不读不写、同意后开始保存且带 `consent/origin`。
+
 **模式下拉用中文，且不硬编码在文案里（1.1.7）**：内置模式在 DSH 里**不发布自己的 `name`**（registry 的约定：shipped preset 无 name，显示文案来自 locale 字典），所以第一版下拉框直接显示 `standard` / `chat` / `ptc` 这些英文 id，用户看不懂。修法是给插件字典加五个内置模式 key（`preset.standard` = 标准模式、`preset.chat` = 聊天模式、`preset.ptc` = PTC 模式、`preset.minimal` = 极简模式、`preset.cordis` = 创造模式），中文值**取自 DSH asar 里自带的官方字典**（核对过，不是自己编的），英文值对齐 DSH 英文文案。`presetName()` 用「有无 `name`」区分：内置模式（无 name）走字典、跟随 DSH 当前语言；用户自建模式有自己的 `name`，**任何语言下原样显示、绝不翻译**。未知的无名 id 回退到 id 本身。这样既显示中文，又不依赖去猜 DSH 内部 locale 命名空间名。`tests/capture-preset.test.ts` 断言中英文映射、自定义名不翻译、未知 id 回退。

@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.1.8 - login snapshot bounded to the official site, HttpOnly excluded, explicit consent (2026-12-15)
+
+- The marketplace review found that the saved login data went beyond what the description said. Three changes now bound it to what was promised:
+  - **Official site and guest partition only**: `captureCookies()` queries Electron for `https://chat.deepseek.com/` cookies (no longer the whole partition jar), `isOfficialCookieDomain()` filters foreign domains, and the save route requires `origin: https://chat.deepseek.com` (400 otherwise).
+  - **HttpOnly cookies excluded everywhere**: `sanitizeCookies()` strips `httpOnly === true` in capture, snapshot read-back and restore; old snapshots carrying HttpOnly entries no longer write them back.
+  - **Explicit consent before save/restore**: the reader opts in with a checkbox (stored in `src/storage/login-consent.ts`, default false). Without it the guest does not load the storage reader script, does not call `session/restore`, and `mayPersist()` refuses every snapshot write (timer, did-finish-load, unload beacon). The host routes reject restore/save without `consent: true`.
+- Verified with `npm run verify`: 454 tests across 29 files, including 16 guest-session cases and 43 carrier cases.
+
 ## 1.1.7 - Chinese mode names, and a description that is actually Chinese (2026-12-15)
 
 - The import mode selector showed English ids (standard, chat, ptc, minimal, cordis) because shipped presets publish no `name` - the registry expects the display copy to come from a locale dictionary. The plugin dictionary now carries the five shipped mode names, taken from DSH's own dictionary (标准模式 / 聊天模式 / PTC 模式 / 极简模式 / 创造模式) and aligned to the English names, so the selector follows the active DSH language. A user-authored preset keeps its own `name` untranslated in every language; an unknown nameless id falls back to the id.

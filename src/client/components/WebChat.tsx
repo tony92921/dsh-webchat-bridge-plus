@@ -59,6 +59,13 @@ export function WebChat({ t, carrier }: {
             ? ` (${t('web.loadingNoPage')})` : ` (${state.rawUrl.slice(0, 120)})`}{restoreNote(t, state)}</p>
           : null}
         {state.needsLogin === true ? <p className="dshcb-note" role="status">{t('web.loginWindow')}</p> : null}
+        <label className="dshcb-login-consent">
+          <input type="checkbox" checked={state.loginConsent === true}
+            onChange={event => { carrier.setLoginConsent(event.target.checked) }} />
+          <span>{t('web.loginConsent')}</span>
+        </label>
+        {state.loginConsent === true ? null
+          : <p className="dshcb-card-hint">{t('web.loginConsentOff')}</p>}
         {state.error === undefined ? null : <ErrorBanner t={t} error={state.error} />}
         {state.error === undefined || state.error.message === 'managed web carrier operation failed'
           ? null
