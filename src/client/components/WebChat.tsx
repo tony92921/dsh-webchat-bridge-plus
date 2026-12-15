@@ -33,6 +33,11 @@ export function WebChatActions({ t, carrier, onCapture, onReview, quickEnabled =
       onClick={() => { carrier.open({ url: DEEPSEEK_WEB_URL }) }}><BridgeIcon name="plus" />{t('web.home')}</button>
     <button className="dshcb-button" type="button" disabled={carrier.capability.state !== 'available'}
       onClick={() => { carrier.reload() }}><BridgeIcon name="refresh" />{t('web.reload')}</button>
+    <label className="dshcb-login-consent">
+      <input type="checkbox" checked={state.loginConsent === true}
+        onChange={event => { carrier.setLoginConsent(event.target.checked) }} />
+      <span>{t('web.loginConsent')}</span>
+    </label>
   </div>
 }
 
@@ -59,13 +64,6 @@ export function WebChat({ t, carrier }: {
             ? ` (${t('web.loadingNoPage')})` : ` (${state.rawUrl.slice(0, 120)})`}{restoreNote(t, state)}</p>
           : null}
         {state.needsLogin === true ? <p className="dshcb-note" role="status">{t('web.loginWindow')}</p> : null}
-        <label className="dshcb-login-consent">
-          <input type="checkbox" checked={state.loginConsent === true}
-            onChange={event => { carrier.setLoginConsent(event.target.checked) }} />
-          <span>{t('web.loginConsent')}</span>
-        </label>
-        {state.loginConsent === true ? null
-          : <p className="dshcb-card-hint">{t('web.loginConsentOff')}</p>}
         {state.error === undefined ? null : <ErrorBanner t={t} error={state.error} />}
         {state.error === undefined || state.error.message === 'managed web carrier operation failed'
           ? null

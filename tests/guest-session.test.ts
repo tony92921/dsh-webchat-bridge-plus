@@ -278,4 +278,29 @@ describe('guest session routes', () => {
     expect(set).toHaveBeenCalledTimes(1)
     expect(set).toHaveBeenCalledWith(expect.objectContaining({ name: 'c', domain: 'chat.deepseek.com' }))
   })
+  it('clears both the snapshot and its backup on request', async () => {
+    const routes = routesOf()
+    writeSnapshot(snapshotPath(), savedLogin())
+    // A second different save creates the one-generation backup.
+    await call(routes.get(BROWSER_API.sessionSave)!, 'POST', { ...SAVE, storage: [['userToken', '{"value":"newer"}']], cookie: 'smidV2=newer' })
+    expect(readSnapshot(snapshotPath())).not.toBeNull()
+    expect(readSnapshot(backupFile(snapshotPath()))).not.toBeNull()
+
+    const cleared = await call(routes.get(BROWSER_API.sessionClear)!, 'POST', { partition: PARTITION })
+    expect(cleared.body.ok).toBe(true)
+    expect(readSnapshot(snapshotPath())).toBeNull()
+    expect(readSnapshot(backupFile(snapshotPath()))).toBeNull()
+  })
+
+  it('clears an empty directory without error', async () => {
+    const result = await call(routesOf().get(BROWSER_API.sessionClear)!, 'POST', {})
+    expect(result.status).toBe(200)
+    expect(result.body.ok).toBe(true)
+  })
+
+  it('answers only POST and never a remote caller on the clear route', async () => {
+    const route = routesOf().get(BROWSER_API.sessionClear)!
+    expect((await call(route, 'GET', {})).status).toBe(405)
+    expect((await call(route, 'POST', {}, '10.0.0.7')).status).toBe(403)
+  })
 })

@@ -32,6 +32,7 @@ export function isOfficialCookieDomain(domain: string): boolean {
 export const BROWSER_API = {
   sessionRestore: '/api/dsh-webchat-bridge-plus/session/restore',
   sessionSave: '/api/dsh-webchat-bridge-plus/session/save',
+  sessionClear: '/api/dsh-webchat-bridge-plus/session/clear',
 } as const
 
 /** Only the official DeepSeek chat origin may load in the guest. */

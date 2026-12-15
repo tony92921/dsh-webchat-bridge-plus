@@ -527,6 +527,15 @@ interface ArchiveRepository {
 
 **回归测试（`tests/capture-preset.test.ts`）**：默认模式被预选中；已知 id 可切换、不在名单里的 id 被拒；名单读不到时仍进入 `ready` 且 `presetId` 为空、`presetError` 有值；信封携带合法 preset、缺省时键不存在、非法 id 与多余键被拒（snapshot 经真实 `buildWebImport` 生成，不用手写假数据）。
 
+**勾选即时生效，取消即时清除（1.1.9）**
+
+1.1.8 的同意开关只在 5 秒定时保存时生效，读者点了勾选框还要等，取消后磁盘上的快照也还在。1.1.9 把两者都改成即时：
+
+- `setLoginConsent(true)` 直接调用一次 `saveGuestSession(true)`，不等定时器；
+- `setLoginConsent(false)` 调用 `clearSavedSession()`，先等正在进行的那次保存落定（避免它在清除之后又把文件写回来），再 `POST /api/dsh-webchat-bridge-plus/session/clear` 删除 `session.json` 与 `session.json.bak`；此后所有保存（定时器、did-finish-load、unload beacon）仍被 `mayPersist()` 拒绝；
+- 界面：勾选框从状态区移到头部按钮行、紧挨「刷新 / 重试」右侧，文案缩为「保存登录状态」，状态区不再放说明段落；
+- 回归测试：`tests/guest-session.test.ts` 新增清除路由三条（删除快照与备份、空目录不报错、仅 POST + 拒绝远程）；`tests/desktop-web-carrier.test.ts` 把原来的「同意后开始保存」改成断言勾选后不等定时器就保存、取消后立刻清除且定时器不再写。
+
 **登录快照的采集边界与明确同意（1.1.8）**
 
 市场审核指出「当前发布包保存的登录数据超出了说明范围」，要求**限制采集与恢复的站点和分区、排除 HttpOnly Cookie、并在保存前取得明确同意**。三项都已落到代码里：

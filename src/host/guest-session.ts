@@ -33,7 +33,7 @@
  */
 
 import { createRequire } from 'node:module'
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
@@ -479,6 +479,21 @@ export function applyGuestSessionHost(ctx: Context): void {
           savedAt: snapshot.savedAt,
         }
         writeJson(res, 200, response)
+      },
+    },
+    {
+      kind: 'exact',
+      path: BROWSER_API.sessionClear,
+      handler: async (req, res) => {
+        if (req.method !== 'POST') { res.writeHead(405, { allow: 'POST' }); res.end(); return }
+        if (!loopbackGuard(req, res)) return
+        // Unchecking "save login state" must take effect now, not on the next
+        // launch: both the live snapshot and its backup go away before the
+        // reader leaves the panel. Deleting a missing file is not an error.
+        const target = sessionFile()
+        rmSync(target, { force: true })
+        rmSync(backupFile(target), { force: true })
+        writeJson(res, 200, { ok: true, cleared: true })
       },
     },
     {

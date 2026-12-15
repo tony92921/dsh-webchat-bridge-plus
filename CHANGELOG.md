@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.9 - login save checkbox applies at once, and sits next to the reload button (2026-12-15)
+
+- Checking **保存登录状态** (Save login) now writes the snapshot immediately instead of waiting for the 5-second timer; unchecking stops every further write and deletes the saved snapshot and its backup on the spot, through a new `POST /api/dsh-webchat-bridge-plus/session/clear` route. An in-flight save is awaited before clearing, so a save started a moment earlier cannot recreate the file.
+- The checkbox moved from the status area to the header action row, directly right of 刷新 / 重试, and its label shrank to 保存登录状态 / Save login. The long explanatory hint under the status notes is gone: the checkbox is the whole control now.
+- Tests: 458 across 29 files, adding clear-route coverage and immediate save/clear coverage on the carrier.
+
 ## 1.1.8 - login snapshot bounded to the official site, HttpOnly excluded, explicit consent (2026-12-15)
 
 - The marketplace review found that the saved login data went beyond what the description said. Three changes now bound it to what was promised:

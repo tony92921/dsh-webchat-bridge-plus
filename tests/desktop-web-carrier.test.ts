@@ -120,6 +120,7 @@ function fakeHost(options: { session?: boolean; storage?: [string, string][]; co
   const calls = {
     sessionRestore: [] as Record<string, unknown>[],
     sessionSave: [] as Record<string, unknown>[],
+    sessionClear: [] as Record<string, unknown>[],
   }
   const handler = vi.fn(async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const path = typeof input === 'string' ? input : String(input)
@@ -137,6 +138,9 @@ function fakeHost(options: { session?: boolean; storage?: [string, string][]; co
             cookies: 0, storage: savedStorage, cookie: savedCookie, savedAt: '',
           })
           : json({ ok: true, cookies: 0, storage: [], cookie: '', savedAt: '' })
+      case '/api/dsh-webchat-bridge-plus/session/clear':
+        calls.sessionClear.push(body)
+        return json({ ok: true, cleared: true })
       case '/api/dsh-webchat-bridge-plus/session/save':
         calls.sessionSave.push({ partition: body.partition, storage: body.storage, cookie: body.cookie, consent: body.consent, origin: body.origin })
         return json({ ok: true, cookies: 0, storage: 0, cookie: false, error: '' })
@@ -964,21 +968,37 @@ describe('managed native-guest lifecycle', () => {
     carrier.dispose()
   })
 
-  it('starts restoring and saving after the reader consents', async () => {
+  it('saves immediately when the reader consents, without waiting for a timer', async () => {
     const { carrier, fake, host, doc } = fixture({ session: true })
-    const webview = await mountReady(carrier, host, doc, CHAT)
-    expect(fake.calls.sessionRestore).toHaveLength(0)
+    await mountReady(carrier, host, doc, CHAT)
+    expect(fake.calls.sessionSave).toHaveLength(0)
     carrier.setLoginConsent(true)
+    // No timer advanced: the check itself must trigger the save.
     await setImmediate()
-    // Consent enables the save path; the restore itself is re-armed on the next
-    // guest commit when there is a saved login to hand back.
-    await vi.advanceTimersByTimeAsync(5100)
     await setImmediate()
     expect(fake.calls.sessionSave.length).toBeGreaterThan(0)
     const saved = fake.calls.sessionSave.at(-1)
     expect(saved?.consent).toBe(true)
     expect(saved?.origin).toBe('https://chat.deepseek.com')
-    void webview
+    carrier.dispose()
+  })
+
+  it('stops saving and clears what was saved as soon as the reader unchecks', async () => {
+    const { carrier, fake, host, doc } = fixture({ session: true, consent: true })
+    await mountReady(carrier, host, doc, CHAT)
+    await vi.advanceTimersByTimeAsync(5100)
+    await setImmediate()
+    expect(fake.calls.sessionSave.length).toBeGreaterThan(0)
+
+    carrier.setLoginConsent(false)
+    await setImmediate()
+    await setImmediate()
+    // The snapshot is removed on the spot, and the timer never writes again.
+    expect(fake.calls.sessionClear).toHaveLength(1)
+    const savesAfterUncheck = fake.calls.sessionSave.length
+    await vi.advanceTimersByTimeAsync(31000)
+    await setImmediate()
+    expect(fake.calls.sessionSave.length).toBe(savesAfterUncheck)
     carrier.dispose()
   })
 

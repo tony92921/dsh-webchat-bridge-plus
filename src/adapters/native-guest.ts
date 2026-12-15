@@ -331,6 +331,8 @@ class NativeGuestImpl implements NativeGuest {
   private navSawLoading = false
   private reconcileTimer: ReturnType<typeof setInterval> | undefined
   /** The saved login waiting for (or being written into) the live document. */
+  /** The most recent snapshot write, awaited before clearing saved login data. */
+  private saving: Promise<void> = Promise.resolve()
   private pendingRestore: GuestState | undefined
   private restoreState: RestoreState = 'none'
   /** Transient write-back failures seen so far; bounds a retry loop. */
@@ -775,8 +777,20 @@ class NativeGuestImpl implements NativeGuest {
     try { return !isSignIn(guest.element.getURL()) } catch { return false }
   }
 
-  /** Ask the host to refresh the snapshot; `withState` ships the guest's own state. */
-  private async saveGuestSession(withState: boolean, target?: GuestRecord): Promise<void> {
+  /**
+   * Ask the host to refresh the snapshot; `withState` ships the guest's own state.
+   *
+   * Tracked in {@link saving}: withdrawing consent has to wait for a save that is
+   * already in flight before clearing the file, or that save would put the login
+   * back after the reader removed it.
+   */
+  private saveGuestSession(withState: boolean, target?: GuestRecord): Promise<void> {
+    const run = this.writeGuestSession(withState, target)
+    this.saving = run.catch(() => undefined)
+    return run
+  }
+
+  private async writeGuestSession(withState: boolean, target?: GuestRecord): Promise<void> {
     const guest = target ?? this.guest
     if (guest === undefined || !this.mayPersist(guest)) return
     const body: { partition: string; origin: string; consent: boolean; storage?: [string, string][]; cookie?: string } = {
@@ -1000,6 +1014,29 @@ class NativeGuestImpl implements NativeGuest {
     writeLoginConsent(consented)
     if (!consented) this.pendingRestore = undefined
     this.setState(this.base({ loginConsent: consented }))
+    // The choice takes effect on the spot, not at the next timer tick: checking
+    // records the page the reader is already signed in on, and unchecking stops
+    // all writing and removes the snapshot that is already on disk.
+    if (consented) void this.saveGuestSession(true)
+    else void this.clearSavedSession()
+  }
+
+  /**
+   * Delete what was saved, once consent is withdrawn.
+   *
+   * An in-flight save is awaited first: it was started while consent was still
+   * true, and letting it land after the clear would silently recreate the file
+   * the reader just asked to remove.
+   */
+  private async clearSavedSession(): Promise<void> {
+    await this.saving.catch(() => undefined)
+    try {
+      await fetch(BROWSER_API.sessionClear, {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ partition: this.guest?.partition ?? '' }),
+        signal: AbortSignal.timeout(SESSION_TIMEOUT_MS),
+      })
+    } catch { /* nothing to remove, or the host is gone; the file is the only copy */ }
   }
 
   dispose(): void {
