@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.10 - docs match the bounded, consent-gated login snapshot (2026-12-15)
+
+- The READMEs still described the pre-1.1.8 behaviour (login saved automatically, HttpOnly "unreadable"), while the code now saves nothing until **保存登录状态 / Save login** is ticked and strips HttpOnly cookies in capture, read-back and restore. Both READMEs now say the login is off by default, the checkbox sits next to Reload / retry and applies at once, and the snapshot is bounded to chat.deepseek.com. No code change beyond the version bump.
+
 ## 1.1.9 - login save checkbox applies at once, and sits next to the reload button (2026-12-15)
 
 - Checking **保存登录状态** (Save login) now writes the snapshot immediately instead of waiting for the 5-second timer; unchecking stops every further write and deletes the saved snapshot and its backup on the spot, through a new `POST /api/dsh-webchat-bridge-plus/session/clear` route. An in-flight save is awaited before clearing, so a save started a moment earlier cannot recreate the file.
