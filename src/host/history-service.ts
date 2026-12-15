@@ -21,6 +21,7 @@ import { faultOf, importDiagnostic, ImportStageFailure, type ImportStage } from 
 import {
   HISTORY_DESCRIPTORS, HISTORY_MODE, HISTORY_NAMESPACE, HISTORY_SERVICE, HISTORY_SOURCE,
   historySessionId, isHistoryReceipt, parseHistoryRequest, type HistoryImportRequest,
+  type PresetChoice,
 } from '../shared/history-rpc'
 
 declare module '@deepseek-ai/dsh-llm' {
@@ -192,6 +193,36 @@ export class HistoryService extends TypertRemoteService {
     ctx.effect(() => () => { this.lifetime.abort() }, 'dsh-webchat-bridge-plus: history lifetime')
   }
 
+  /**
+   * Presets an import may be composed under.
+   *
+   * A declaration that failed to activate is left out: offering it would let the
+   * reader pick something that cannot produce a usable session, and the failure
+   * text belongs to the Plugins page rather than to this dialog. When the
+   * roster itself is unreadable the import still works with the default preset,
+   * so the error is returned as a value for the Client to show, not thrown.
+   * @param _signal - cancellation for the read.
+   * @returns the selectable presets, or why they could not be read.
+   */
+  async listPresets(_signal: AbortSignal): Promise<Result<PresetChoice[]>> {
+    const presets = this.runtime.ctx.get('agentPresets')
+    if (presets === undefined) return errCode('WORK_PRESET_UNAVAILABLE', 'agent preset registry unavailable')
+    try {
+      // The roster projection is the one that marks the default; `list()` omits
+      // that fact, and the dialog needs it to preselect the current behaviour.
+      const roster = await presets.remoteExportList()
+      const choices: PresetChoice[] = []
+      for (const preset of roster.presets) {
+        if (preset.broken !== undefined) continue
+        const choice: PresetChoice = { id: preset.id, isDefault: preset.isDefault }
+        if (preset.name !== undefined) choice.name = preset.name
+        if (preset.description !== undefined) choice.description = preset.description
+        choices.push(choice)
+      }
+      return ok(choices)
+    } catch { return errCode('WORK_PRESET_UNAVAILABLE', 'agent preset roster could not be read') }
+  }
+
   async importHistory(request: HistoryImportRequest, signal: AbortSignal): Promise<Result<WorkImportReceipt>> {
     let input: HistoryImportRequest
     try { input = parseHistoryRequest(request) }
@@ -270,7 +301,11 @@ export class HistoryService extends TypertRemoteService {
     } else {
       titleNeeded = true
       progress.stage = 'host.preset'
-      const preset = await agentPresets.resolve()
+      // A preset the reader picked is honoured; an absent one keeps the previous
+      // behaviour of taking the default. `resolve` reports an unusable preset as
+      // `broken` rather than throwing, so an unknown id surfaces here as
+      // WORK_PRESET_UNAVAILABLE instead of creating a session under no preset.
+      const preset = await agentPresets.resolve(request.agentPreset)
       if (preset.broken !== undefined) return errCode('WORK_PRESET_UNAVAILABLE', 'default agent preset is not usable')
       if (canceled() || workspaceRegistry.get(request.workspaceId as WorkspaceId) !== workspace) {
         return errCode('WORK_IMPORT_CANCELED', 'history import canceled before publication')

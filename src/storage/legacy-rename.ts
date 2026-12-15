@@ -30,7 +30,7 @@
  * @module dsh-webchat-bridge-plus/storage/legacy-rename
  */
 
-import { DATABASE_NAME, LEGACY_DATABASE_NAME } from './indexeddb-repository'
+import { DATABASE_NAME, DATABASE_VERSION, LEGACY_DATABASE_NAME } from './indexeddb-repository'
 import { LEGACY_KEY, TRANSFER_KEY } from './transfer-preferences'
 import { LEGACY_DATABASE as LEGACY_RECEIPTS_DATABASE, RECEIPTS_DATABASE } from './work-receipts'
 
@@ -46,19 +46,42 @@ export interface RenameMigrationReport {
   detail?: string
 }
 
-/** Object stores the archive database owns, with their key paths. */
+/**
+ * Object stores the archive database owns, with their key paths **and indexes**.
+ *
+ * The indexes belong here even though adopting records does not need them:
+ * opening the target database creates it, and a target created from a key-path
+ * list alone has no `fingerprint` index — so every later save fails on
+ * `summaries.index('fingerprint')` with `NotFoundError`. Keep this list equal to
+ * `openDatabase`'s schema.
+ */
 const ARCHIVE_STORES = [
-  { name: 'summaries', keyPath: 'archiveId' },
-  { name: 'archives', keyPath: 'archiveId' },
+  {
+    name: 'summaries',
+    keyPath: 'archiveId',
+    indexes: [
+      { name: 'fingerprint', keyPath: 'fingerprint', unique: true },
+      { name: 'updatedAt', keyPath: 'sortKey', unique: false },
+    ],
+  },
+  { name: 'archives', keyPath: 'archiveId', indexes: [] },
 ] as const
 
 /** Object stores the work-import ledger owns, with its key path. */
-const RECEIPT_STORES = [{ name: 'receipts', keyPath: 'requestId' }] as const
+const RECEIPT_STORES = [{ name: 'receipts', keyPath: 'requestId', indexes: [] }] as const
+
+/** One index definition inside a store. */
+interface IndexSpec {
+  readonly name: string
+  readonly keyPath: string
+  readonly unique: boolean
+}
 
 /** One object store definition, as the two databases above declare them. */
 interface StoreSpec {
   readonly name: string
   readonly keyPath: string
+  readonly indexes: readonly IndexSpec[]
 }
 
 /**
@@ -101,7 +124,14 @@ function open(idb: IDBFactory, name: string, version: number, stores: readonly S
     request.onupgradeneeded = () => {
       const db = request.result
       for (const store of stores) {
-        if (!db.objectStoreNames.contains(store.name)) db.createObjectStore(store.name, { keyPath: store.keyPath })
+        const target = db.objectStoreNames.contains(store.name)
+          ? request.transaction!.objectStore(store.name)
+          : db.createObjectStore(store.name, { keyPath: store.keyPath })
+        for (const index of store.indexes) {
+          if (!target.indexNames.contains(index.name)) {
+            target.createIndex(index.name, index.keyPath, { unique: index.unique })
+          }
+        }
       }
     }
     request.onsuccess = () => { resolve(request.result) }
@@ -197,7 +227,10 @@ async function adoptDatabase(from: string, to: string, stores: readonly StoreSpe
     const total = [...rowsByStore.values()].reduce((sum, rows) => sum + rows.length, 0)
     if (total === 0) return 'nothing-to-adopt'
 
-    const current = await open(idb, to, 1, stores)
+    // Open the target at the schema version the repository itself uses, so a
+    // database this migration creates is indistinguishable from one the
+    // repository created — including its indexes.
+    const current = await open(idb, to, DATABASE_VERSION, stores)
     if (current === null) return 'failed'
     try {
       // Re-check against the real connection: `databases()` can be stale, and

@@ -1,8 +1,38 @@
 /** Read-only adapter derived from the official public main.6fca03582d.js render code. */
 import { LIMITS } from '../shared/limits'
 import { WEB_CAPTURE_ADAPTER, WEB_CAPTURE_CANCEL_KEY } from '../import/web-capture'
+import type { CaptureProgress } from '../shared/contracts'
 
-interface PageOptions { adapter: string; script: string; maxMessages: number; maxBytes: number; cancelKey: string; staticOnly?: boolean }
+/**
+ * How long the in-page walk may scroll before it stops and returns what it has.
+ *
+ * Sits under the carrier's transport budget (`CAPTURE_MAX_BUDGET_MS`) so the
+ * reader — not the transport — decides when to stop, which keeps every message
+ * collected so far. A virtual list grows as it loads, so a very long
+ * conversation can otherwise walk until something outside kills it and loses
+ * the whole capture.
+ */
+export const WALK_BUDGET_MS = 300000
+
+interface PageOptions {
+  adapter: string
+  script: string
+  maxMessages: number
+  maxBytes: number
+  cancelKey: string
+  /**
+   * Time the walk may spend scrolling before it stops and returns what it has.
+   *
+   * A virtual list grows as it loads, so a very long conversation can keep
+   * revealing rows indefinitely; without a deadline the walk is eventually
+   * killed from outside (`executeJavaScript` timeout), which loses the whole
+   * capture. Stopping here instead keeps every message already collected, and
+   * the envelope is `partial` either way. Sits under the caller's budget so the
+   * reader — not the transport — decides when to stop.
+   */
+  maxWalkMs: number
+  staticOnly?: boolean
+}
 
 /**
  * Cancellation channel for the injected reader.
@@ -20,8 +50,27 @@ interface PageOptions { adapter: string; script: string; maxMessages: number; ma
  * is deleted by the reader on every exit path so a stale `true` can never
  * cancel the next capture.
  */
-export interface CaptureCancelSlot {
+export interface CaptureCancelSlot extends Partial<CaptureProgress> {
   canceled: boolean
+}
+
+/**
+ * Reads the live progress a running reader publishes.
+ *
+ * Returns `null` when no reader is active, so the caller can tell "nothing is
+ * running" from "it has not taken a step yet". Every field is optional on the
+ * way out: a reader started by an older build of this plugin publishes only
+ * `canceled`, and the caller must not be handed `undefined` as a count.
+ * @param cancelKey - the plugin-owned slot name.
+ * @returns the progress snapshot, or null when no reader holds the slot.
+ */
+export function captureProgressScript(cancelKey: string): string {
+  return '(() => { const slot = globalThis[' + JSON.stringify(cancelKey) + '];'
+    + ' if (slot === undefined || slot === null) return null;'
+    + ' const num = (value) => (typeof value === "number" && Number.isFinite(value) ? value : 0);'
+    + ' return { collected: num(slot.collected), seen: num(slot.seen), blank: num(slot.blank),'
+    + ' step: num(slot.step), height: num(slot.height),'
+    + ' atBottom: slot.atBottom === true, elapsedMs: num(slot.elapsedMs) } })()'
 }
 
 /** Trips the in-page cancel flag. Safe to run when no reader is active. */
@@ -106,7 +155,14 @@ async function readRenderedConversation(options: PageOptions): Promise<unknown> 
   const firstRowKeyOf = (): string => {
     const first = Array.from(document.querySelectorAll<HTMLElement>('.ds-message'))[0]
     if (first === undefined) return ''
-    return (first.getAttribute('data-virtual-list-item-key') ?? first.textContent ?? '').slice(0, 64)
+    // Same lookup `keyOf` uses: the list key lives on an *ancestor* of the
+    // message row, not on the row itself. Reading the row's own attribute found
+    // nothing on the live page and fell back to its text, so the wait watched a
+    // value that did not track the window.
+    const key = first.closest('[data-virtual-list-item-key]')?.getAttribute('data-virtual-list-item-key')
+    // A row the list has mounted but not hydrated has no key yet; its ordinal
+    // position is the honest stand-in, and an empty string means "nothing read".
+    return (key ?? (first.textContent ?? '')).slice(0, 64)
   }
   /**
    * Wait until the scrolled window has rendered, bounded by a frame cap.
@@ -121,11 +177,29 @@ async function readRenderedConversation(options: PageOptions): Promise<unknown> 
    * @returns false when the capture was canceled during the wait.
    */
   const settle = async (before: string): Promise<boolean> => {
+    /**
+     * One rendered frame, or a short timer, whichever comes first.
+     *
+     * A hidden document — the guest is `display: none` while the review dialog
+     * is open — does not run animation frames at all, so waiting on
+     * `requestAnimationFrame` alone hangs the walk until the transport gives up.
+     * Racing it with a timer means the wait always completes: on a visible page
+     * the frame wins (and is what "rendered" means), and on a hidden one the
+     * timer does.
+     * @returns when the wait is over.
+     */
     const frame = (): Promise<void> => new Promise<void>(resolve => {
-      if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => { resolve() })
-      else setTimeout(resolve, 16)
+      let done = false
+      const finishWait = (): void => { if (done) return; done = true; resolve() }
+      if (typeof requestAnimationFrame === 'function') {
+        try { requestAnimationFrame(finishWait) } catch { /* fall through to the timer */ }
+      }
+      setTimeout(finishWait, 32)
     })
-    for (let i = 0; i < 18; i++) {
+    // Eight frames is plenty for a window swap and keeps a step that changes
+    // nothing cheap: a long conversation needs thousands of steps, so the
+    // per-step ceiling is what decides whether the walk finishes at all.
+    for (let i = 0; i < 8; i++) {
       if (canceled()) return false
       // Already swapped (sync render or a fast frame) — no wait needed.
       if (firstRowKeyOf() !== before) return true
@@ -471,12 +545,23 @@ async function readRenderedConversation(options: PageOptions): Promise<unknown> 
   const messages: { id: string; role: 'user' | 'assistant'; content: string }[] = []
   // Builds the final capture envelope from whatever is in `messages`; used by both
   // the scrolled walk and the static-only read so the two paths share one shape.
+  /**
+   * Whether the walk stopped at its deadline rather than at the bottom.
+   *
+   * Reported in the envelope's `probe` so a capture that is merely *partial*
+   * can be told apart from one that reached the end. The walk is `partial`
+   * either way — the site publishes no total — but a reader whose capture
+   * stopped early deserves to know why it is short.
+   */
+  let walkTimedOut = false
   const captureEnvelope = (): unknown => {
     if (messages.length > options.maxMessages) return finish(failure('INPUT_TOO_LARGE'))
     const capture = { adapter: options.adapter, url: location.origin + location.pathname,
       title: document.title.trim() || 'DeepSeek', scope: 'rendered-current-branch', completeness: 'partial', messages }
     if (new TextEncoder().encode(JSON.stringify(capture)).byteLength > options.maxBytes - 256) return finish(failure('INPUT_TOO_LARGE'))
-    return finish({ ok: true, value: capture })
+    return finish(walkTimedOut
+      ? { ok: true, value: capture, probe: `walk-deadline messages=${messages.length} maxWalkMs=${options.maxWalkMs}` }
+      : { ok: true, value: capture })
   }
   if (scrollEl === null) {
     // No virtual list: a single strict pass over every rendered row.
@@ -501,6 +586,40 @@ async function readRenderedConversation(options: PageOptions): Promise<unknown> 
     // dropping it silently would misreport the conversation. So it is recorded
     // with an explicit marker, which keeps the export honest and still `partial`.
     const blank = new Map<string, 'user' | 'assistant'>()
+    /** When the walk began; the deadline and the reported elapsed time share it. */
+    const walkStart = Date.now()
+    /**
+     * Publish the walk's live progress for the panel to display.
+     *
+     * Only the page can count what the virtual list has mounted, so the numbers
+     * go into the same slot the cancel flag lives in and the carrier polls them.
+     * `seen` is one past the highest *ordinal* key observed: the live page's
+     * keys are list ordinals, so that is exactly how far down the list the walk
+     * has reached — `collected` and `seen` together are what show whether a
+     * position was skipped. A page whose keys are synthetic would make the
+     * number meaningless, so it is reported as 0 instead of as a wrong count.
+     * @param step - scroll steps taken so far.
+     * @param atBottom - whether the walk has reached the bottom of the list.
+     */
+    const publish = (step: number, atBottom: boolean): void => {
+      const highest = (keys: Iterable<string>): number => {
+        let max = 0
+        for (const key of keys) {
+          if (!/^\d+$/.test(key)) continue
+          const value = Number(key) + 1
+          if (value > max) max = value
+        }
+        return max
+      }
+      const ordinal = highest(collected.keys()) > 0 || highest(blank.keys()) > 0
+      slot.seen = ordinal ? Math.max(highest(collected.keys()), highest(blank.keys())) : 0
+      slot.collected = collected.size
+      slot.blank = blank.size
+      slot.step = step
+      slot.height = scrollEl === null ? 0 : scrollEl.scrollHeight
+      slot.atBottom = atBottom
+      slot.elapsedMs = Date.now() - walkStart
+    }
     const grab = (): string | null => {
       // A row whose wrapper is present but whose contents are still being built
       // (a `.md-code-block` with no `<pre>` yet, a katex node with no tex source)
@@ -575,6 +694,10 @@ async function readRenderedConversation(options: PageOptions): Promise<unknown> 
       }
     }
     let bad = grab(); let exit = done(bad); if (exit !== null) return exit
+    // Publish once before the first step so the panel shows "0 so far" rather
+    // than nothing while the list is still settling.
+    let stepCount = 0
+    publish(stepCount, false)
 
     // One pass, small steps. The previous four-stage walk (scan, push-bottom,
     // four bottom holds, second scan) was built on the assumption that a virtual
@@ -588,11 +711,18 @@ async function readRenderedConversation(options: PageOptions): Promise<unknown> 
     // same offset while still delivering rows — so the loop walks until the bottom
     // is reached AND a trailing hold confirms nothing more is loading.
     let lastTop = -1
+    // The walk's own deadline. A virtual list keeps revealing rows as it loads,
+    // so a very long conversation can outlast any step count; stopping here
+    // returns everything collected so far (the envelope is `partial` either
+    // way) instead of being killed by the transport, which would lose it all.
+    // `walkStart` is declared with `publish`, which reports the elapsed time.
+    const walkExpired = (): boolean => Date.now() - walkStart > options.maxWalkMs
     // The step stays at half a viewport: the list only ever scrolls downward,
     // so a row skipped by a larger step is gone for good. Speed instead comes
     // from waiting only as long as the window actually takes to swap (see
     // `settle`), not from scrolling farther per step.
     for (let guard = 0; guard < 2500; guard++) {
+      if (walkExpired()) { walkTimedOut = true; break }
       const step = Math.max(scrollEl.clientHeight * 0.5, 80)
       const target = Math.min(scrollEl.scrollTop + step, scrollEl.scrollHeight - scrollEl.clientHeight)
       const before = firstRowKeyOf()
@@ -602,7 +732,10 @@ async function readRenderedConversation(options: PageOptions): Promise<unknown> 
       // oxlint-disable-next-line no-await-in-loop
       if (!await settle(before)) return finish(failure('WEB_CAPTURE_CANCELED'))
       bad = grab(); exit = done(bad); if (exit !== null) return exit
-      if (target >= scrollEl.scrollHeight - scrollEl.clientHeight - 5) break
+      const atBottom = target >= scrollEl.scrollHeight - scrollEl.clientHeight - 5
+      stepCount += 1
+      publish(stepCount, atBottom)
+      if (atBottom) break
     }
 
     // Hold at the bottom until the container stops growing: the last messages
@@ -612,11 +745,18 @@ async function readRenderedConversation(options: PageOptions): Promise<unknown> 
     // stability catches the same tail without scrolling the whole list again.
     let stable = 0
     for (let i = 0; i < 20; i++) {
+      // The tail hold is part of the same budget: a page that keeps growing
+      // must not keep the reader waiting past its deadline.
+      if (walkExpired()) { walkTimedOut = true; break }
       const before = scrollEl.scrollHeight
       scrollEl.scrollTop = scrollEl.scrollHeight
       // oxlint-disable-next-line no-await-in-loop
       if (!await pause(400)) return finish(failure('WEB_CAPTURE_CANCELED'))
       bad = grab(); exit = done(bad); if (exit !== null) return exit
+      // The tail hold is still scrolling and collecting, so the panel keeps
+      // counting; this loop only runs at the bottom, hence the constant `true`.
+      stepCount += 1
+      publish(stepCount, true)
       if (scrollEl.scrollHeight === before) {
         stable += 1
         if (stable >= 2) break
@@ -642,8 +782,8 @@ async function readRenderedConversation(options: PageOptions): Promise<unknown> 
 // oxlint-enable unicorn/consistent-function-scoping
 
 /** No user-controlled code is interpolated; all options are plugin-owned constants. */
-export function currentConversationScript(staticOnly = false): string {
+export function currentConversationScript(staticOnly = false, maxWalkMs = WALK_BUDGET_MS): string {
   return '(' + readRenderedConversation.toString() + ')(' + JSON.stringify({ adapter: WEB_CAPTURE_ADAPTER,
     script: 'main.6fca03582d.js', maxMessages: LIMITS.maxMessages, maxBytes: LIMITS.manualInputBytes,
-    cancelKey: WEB_CAPTURE_CANCEL_KEY, ...(staticOnly ? { staticOnly: true } : {}) }) + ')'
+    cancelKey: WEB_CAPTURE_CANCEL_KEY, maxWalkMs, ...(staticOnly ? { staticOnly: true } : {}) }) + ')'
 }

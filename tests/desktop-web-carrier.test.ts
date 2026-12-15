@@ -19,6 +19,15 @@ interface GuestReplies {
   history: unknown
   capture: unknown
   state: unknown
+  /**
+   * Counts the walking reader publishes, read by the progress poll.
+   *
+   * A poll is a read of one plain object, so it is answered before the pending
+   * gate below: the real guest runs it concurrently with the walk (the reader is
+   * async), and queueing it behind a slow capture read would mean the panel never
+   * sees a count until the walk is over.
+   */
+  progress?: unknown
   /** Set to hold every guest read open, the way a busy page would. */
   pending: Promise<unknown> | undefined
 }
@@ -61,6 +70,17 @@ class WebviewStub extends ElementStub {
   isLoading = vi.fn(() => false)
   executeJavaScript = vi.fn(async (code: string): Promise<unknown> => {
     const replies = this.replies
+    // The walk script embeds the whole reader, and the reader also mentions
+    // `slot.collected` when it publishes progress. Match the capture first so a
+    // poll is never mistaken for a walk (or the other way round).
+    if (code.includes('readRenderedConversation')) {
+      if (replies.pending !== undefined) await replies.pending
+      return replies.capture
+    }
+    // A progress poll is a read of one plain object and answers immediately: the
+    // real guest runs it concurrently with the async walk, so queueing it behind
+    // a slow capture read would hide every count until the walk had finished.
+    if (code.includes('slot.collected')) return replies.progress
     if (replies.pending !== undefined) await replies.pending
     // Each script is recognized by its own call shape, exactly as the guest page
     // receives it: nothing here depends on the carrier's transport. The write
@@ -71,7 +91,6 @@ class WebviewStub extends ElementStub {
       return { storage: this.applied, cookie: this.appliedCookies }
     }
     if (code.includes('localStorage')) return replies.state
-    if (code.includes('readRenderedConversation')) return replies.capture
     return replies.history
   })
   constructor(readonly replies: GuestReplies) { super('webview') }
@@ -603,6 +622,37 @@ describe('managed native-guest lifecycle', () => {
     const pending = carrier.captureCurrent!(new AbortController().signal)
     await vi.advanceTimersByTimeAsync(900)
     expect(expectOk(await pending).messages).toEqual(defaultCapture().messages)
+    carrier.dispose()
+  })
+
+  it('reports live walk counts while the capture runs', async () => {
+    // A long conversation takes minutes; the panel can only show that the walk
+    // is advancing if the reader's own counts are polled and passed on.
+    const { carrier, host, doc, replies } = fixture()
+    await mountReady(carrier, host, doc, CHAT)
+    replies.progress = { collected: 12, seen: 14, blank: 0, step: 6, height: 9000, atBottom: false, elapsedMs: 900 }
+    const seen: { collected: number; seen: number }[] = []
+    const pending = carrier.captureCurrent!(new AbortController().signal, progress => { seen.push(progress) })
+    await vi.advanceTimersByTimeAsync(900)
+    expect(expectOk(await pending).messages).toEqual(defaultCapture().messages)
+    expect(seen.length).toBeGreaterThan(0)
+    expect(seen[0]).toMatchObject({ collected: 12, seen: 14 })
+    carrier.dispose()
+  })
+
+  it('stops polling once the capture ends', async () => {
+    // A poll left running would report the finished walk's last counts as if the
+    // capture were still going.
+    const { carrier, host, doc, replies } = fixture()
+    await mountReady(carrier, host, doc, CHAT)
+    replies.progress = { collected: 3, seen: 3, blank: 0, step: 1, height: 600, atBottom: true, elapsedMs: 100 }
+    const seen: unknown[] = []
+    const pending = carrier.captureCurrent!(new AbortController().signal, progress => { seen.push(progress) })
+    await vi.advanceTimersByTimeAsync(900)
+    expectOk(await pending)
+    const settled = seen.length
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(seen.length).toBe(settled)
     carrier.dispose()
   })
 

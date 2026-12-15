@@ -10,11 +10,15 @@
  * reach this guest's `webContents`.
  */
 
-import type { CapabilityStatus, WebCarrierPort, WebCarrierTarget, WebConversationCapture } from '../shared/contracts'
+import type {
+  CapabilityStatus, CaptureProgress, WebCarrierPort, WebCarrierTarget, WebConversationCapture,
+} from '../shared/contracts'
 import { errCode, ok, type ArchiveError, type ErrorCode, type Result } from '../shared/errors'
 import { LEGACY_WEB_CAPTURE_CANCEL_KEYS, validateWebCapture, WEB_CAPTURE_CANCEL_KEY } from '../import/web-capture'
 import { isPlainObject } from '../import/guard'
-import { captureCancelScript, currentConversationScript, waitForReaderClearScript } from './deepseek-page-reader'
+import {
+  captureCancelScript, captureProgressScript, currentConversationScript, waitForReaderClearScript, WALK_BUDGET_MS,
+} from './deepseek-page-reader'
 import { webHistoryScript } from './deepseek-history-reader'
 import { webDeleteScript, type ToggleHints } from './deepseek-delete-reader'
 import { WebHistoryMonitor, type WebHistoryPort } from './web-history-monitor'
@@ -97,23 +101,28 @@ function captureCanceled(): Result<never> {
 }
 
 /**
- * Time budget for one capture scroll walk.
+ * Transport ceiling for one capture script.
  *
- * `captureCurrent` reads the page twice (a full walk, then a static compare),
- * and the walk's cost is proportional to the conversation length: one step per
- * half viewport, each waiting only as long as its window takes to draw. A fixed
- * ceiling is what made a long conversation fail even though the carrier's own
- * outer budget allowed ten minutes. This replaces it with a budget that never
- * contradicts the outer signal: the outer 600 s abort still decides when the
- * whole capture gives up, and this only has to be generous enough not to cut a
- * legitimate walk short.
+ * Three budgets are layered, and the order matters: the in-page walk stops
+ * itself at `WALK_BUDGET_MS` (5 min) and returns what it collected, this
+ * transport timeout backs that up (6 min) for a script that never yields, and
+ * the outer `AbortSignal.timeout` below is the last resort (10 min). A walk
+ * that runs out of time therefore produces a *partial capture*, not a failed
+ * one — which is the difference between "the conversation is short of its
+ * tail" and "nothing was captured at all".
  */
+const CAPTURE_TRANSPORT_TIMEOUT_MS = 360000
+
 /**
- * Largest capture budget; deliberately under the outer 600 s limit so a walk
- * that is still running is stopped by this timer (with a diagnostic) before
- * the outer abort fires (without one).
+ * How often the panel asks the walking reader for its counts.
+ *
+ * Slower than one scroll step (which settles for ~140 ms), so a poll never
+ * competes with the walk for the guest, and frequent enough that the displayed
+ * number visibly moves on a long conversation.
  */
-const CAPTURE_MAX_BUDGET_MS = 540000
+const PROGRESS_POLL_INTERVAL_MS = 700
+/** A progress poll must never hold the guest; it is a read of a plain object. */
+const PROGRESS_POLL_TIMEOUT_MS = 4000
 
 /** The reader's own result envelope, as the guest page returns it. */
 type ReaderEnvelope = { ok?: unknown; code?: unknown; value?: unknown; probe?: unknown; hints?: unknown; detail?: unknown }
@@ -707,7 +716,10 @@ class DesktopWebCarrier implements PresentedWebCarrier {
   }
 
   /** Compare two bounded reads; abort on navigation, draft input, streaming, or changing content. */
-  async captureCurrent(signal: AbortSignal): Promise<Result<WebConversationCapture>> {
+  async captureCurrent(
+    signal: AbortSignal,
+    onProgress?: (progress: CaptureProgress) => void,
+  ): Promise<Result<WebConversationCapture>> {
     if (this.state.phase !== 'ready') {
       return errCode('WEB_CAPTURE_UNAVAILABLE', 'guest page read is unavailable')
     }
@@ -729,6 +741,35 @@ class DesktopWebCarrier implements PresentedWebCarrier {
     // conversation). The outer 600 s abort is the hard ceiling and this sits
     // just under it, so a walk that cannot finish stops here with a timeout
     // detail instead of the outer abort with none.
+    /**
+     * Poll the reader's live counts while it walks.
+     *
+     * `executeJavaScript` cannot report anything until it finishes, so the only
+     * way to show progress is to ask the page for the numbers it publishes. The
+     * poll is deliberately slower than a step (steps settle for ~140 ms) so it
+     * never competes with the walk for the guest, and it stops the moment the
+     * walk ends — a poll left running against a finished reader would report the
+     * previous capture's last numbers as if they were current.
+     * @returns a disposer that stops the polling.
+     */
+    const startProgressPolling = (): (() => void) => {
+      if (onProgress === undefined) return () => {}
+      let stopped = false
+      const tick = (): void => {
+        if (stopped || stop.aborted) return
+        void this.guest.execute(captureProgressScript(WEB_CAPTURE_CANCEL_KEY), PROGRESS_POLL_TIMEOUT_MS)
+          .then((result): void => {
+            if (stopped || !result.ok) return
+            const value = result.value
+            if (value === null || typeof value !== 'object') return
+            onProgress(value as CaptureProgress)
+          })
+          .catch(() => { /* a poll that cannot read changes nothing */ })
+      }
+      const timer = setInterval(tick, PROGRESS_POLL_INTERVAL_MS)
+      tick()
+      return () => { stopped = true; clearInterval(timer) }
+    }
     const unchanged = (): boolean => this.state.phase === 'ready'
       && this.guest.snapshot().revision === revision && this.generation === generation
     const read = async (staticOnly = false): Promise<Result<WebConversationCapture>> => {
@@ -758,7 +799,7 @@ class DesktopWebCarrier implements PresentedWebCarrier {
     ])
         if (stop.aborted) return captureCanceled()
         const outcome = await Promise.race([
-          this.guest.execute(currentConversationScript(staticOnly), CAPTURE_MAX_BUDGET_MS),
+          this.guest.execute(currentConversationScript(staticOnly, WALK_BUDGET_MS), CAPTURE_TRANSPORT_TIMEOUT_MS),
           aborted,
         ])
         if (stop.aborted) return captureCanceled()
@@ -786,30 +827,35 @@ class DesktopWebCarrier implements PresentedWebCarrier {
       } catch { return stop.aborted ? captureCanceled() : errCode('WEB_CAPTURE_UNAVAILABLE', 'guest page read failed') }
       finally { off?.() }
     }
-    const first = await read()
-    if (!first.ok) return first
-    // A cancellable pause catches normal streaming updates; explicit Stop/loader checks also run in both reads.
-    await new Promise<void>(resolve => {
-      if (stop.aborted) { resolve(); return }
-      const done = (): void => { clearTimeout(timer); stop.removeEventListener('abort', done); resolve() }
-      const timer = setTimeout(done, 800)
-      stop.addEventListener('abort', done, { once: true })
-    })
-    // The second read is STATIC: the first already walked the whole list, so a
-    // second top→bottom scroll was the "scrolls twice" the user saw. The static
-    // read sees only the currently-rendered window (the bottom), so it cannot be
-    // compared for full equality. Instead it must be a *consistent subset*: every
-    // message it sees must match the first read's record of that message id. If
-    // any visible message changed (streaming rewrite) or a new id appeared, fail.
-    const second = await read(true)
-    if (!second.ok) return second
-    const firstById = new Map(first.value.messages.map(m => [m.id, m]))
-    const consistentSubset = second.value.messages.every(seen => {
-      const prior = firstById.get(seen.id)
-      return prior !== undefined && prior.role === seen.role && prior.content === seen.content
-    })
-    return consistentSubset ? first
-      : errCode('WEB_CAPTURE_CHANGED', 'rendered conversation changed between reads')
+    // One poll for the whole capture: both reads run inside it, so the panel
+    // keeps its counts across the pause and the comparison instead of resetting.
+    const stopPolling = startProgressPolling()
+    try {
+      const first = await read()
+      if (!first.ok) return first
+      // A cancellable pause catches normal streaming updates; explicit Stop/loader checks also run in both reads.
+      await new Promise<void>(resolve => {
+        if (stop.aborted) { resolve(); return }
+        const done = (): void => { clearTimeout(timer); stop.removeEventListener('abort', done); resolve() }
+        const timer = setTimeout(done, 800)
+        stop.addEventListener('abort', done, { once: true })
+      })
+      // The second read is STATIC: the first already walked the whole list, so a
+      // second top→bottom scroll was the "scrolls twice" the user saw. The static
+      // read sees only the currently-rendered window (the bottom), so it cannot be
+      // compared for full equality. Instead it must be a *consistent subset*: every
+      // message it sees must match the first read's record of that message id. If
+      // any visible message changed (streaming rewrite) or a new id appeared, fail.
+      const second = await read(true)
+      if (!second.ok) return second
+      const firstById = new Map(first.value.messages.map(m => [m.id, m]))
+      const consistentSubset = second.value.messages.every(seen => {
+        const prior = firstById.get(seen.id)
+        return prior !== undefined && prior.role === seen.role && prior.content === seen.content
+      })
+      return consistentSubset ? first
+        : errCode('WEB_CAPTURE_CHANGED', 'rendered conversation changed between reads')
+    } finally { stopPolling() }
   }
 
   private detach(): void {

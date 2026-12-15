@@ -27,13 +27,15 @@ import type {
   ChatSnapshot,
   ManualFormat,
   NavigationPort,
+  CaptureProgress,
   WebCarrierPort,
   WebConversationCapture,
   WorkImportPort,
   WorkImportPreview,
   WorkspaceChoice,
 } from '../../shared/contracts'
-import { errCode, type ArchiveError, type Result } from '../../shared/errors'
+import { errCode, ok, type ArchiveError, type Result } from '../../shared/errors'
+import type { PresetChoice } from '../../shared/history-rpc'
 import { webConversationUrl } from '../../shared/web-history'
 import { newLocalId } from '../../shared/ids'
 import { buildImport, buildWebImport, withoutMessages, type BuiltImport, type ManualInput } from '../../import/build-snapshot'
@@ -110,6 +112,8 @@ export interface WorkState {
   committing?: boolean
   targetLocked?: boolean
   preferenceAfterCommit?: TransferPreferences
+  /** Preset the created session is composed under; undefined means the Host default. */
+  agentPreset?: string
 }
 
 export interface WebCaptureState {
@@ -120,6 +124,17 @@ export interface WebCaptureState {
   acceptContext?: boolean
   workspaceId?: string
   workspaces?: WorkspaceChoice[]
+  /** Presets the import may be composed under, read once when the capture opens. */
+  presetChoices?: readonly PresetChoice[]
+  /**
+   * The preset this import will be created under, or undefined for the default.
+   *
+   * Undefined is the honest value for "the default": the Host resolves it at
+   * creation time and the Client must not guess which id that is.
+   */
+  presetId?: string
+  /** Why the roster could not be read; the import still proceeds on the default. */
+  presetError?: ArchiveError
   quick?: boolean
   enableQuick?: boolean
   noticeKey?: DshChatBridgeLocaleKey
@@ -134,6 +149,15 @@ export interface WebCaptureState {
   source?: WebConversationCapture
   /** Ids the reader removed in the capture preview. */
   removedIds?: readonly string[]
+  /**
+   * Live counts from the walk while `phase` is `loading`.
+   *
+   * A long conversation takes minutes, and an indefinite "loading" note says
+   * nothing about whether the walk is advancing or stuck. These are the page's
+   * own numbers; `seen` is what makes a short capture visible before it is
+   * saved.
+   */
+  progress?: CaptureProgress
   error?: ArchiveError
 }
 
@@ -310,6 +334,23 @@ export class ChatBridgeController {
       if (!importer.ok) return importer
       return await importer.value.listWorkspaces?.(signal) ?? errCode('WORK_IMPORT_NOT_IMPLEMENTED', 'workspace listing unavailable')
     } catch { return errCode('WORKSPACE_LIST_UNAVAILABLE', 'workspace registry could not be read') }
+  }
+
+  /**
+   * Presets the import may be composed under.
+   *
+   * Read through the importer so the standalone fallback keeps working: an
+   * environment with no Host history service simply offers no choice and the
+   * import proceeds on whatever the Host defaults to.
+   * @param signal - cancellation for the read.
+   * @returns the selectable presets, or why they could not be read.
+   */
+  private async availablePresets(signal?: AbortSignal): Promise<Result<readonly PresetChoice[]>> {
+    try {
+      const importer = await this.ensureImporter()
+      if (!importer.ok) return importer
+      return await importer.value.listPresets?.(signal) ?? ok([])
+    } catch { return errCode('WORK_PRESET_UNAVAILABLE', 'agent preset roster could not be read') }
   }
 
   /** Capability report for the "not wired up" notes. */
@@ -553,7 +594,19 @@ export class ChatBridgeController {
     const id = this.deps.newRequestId()
     const pending: WebCaptureState = { id, phase: 'loading', title: '', acceptedScope: false }
     this.patch({ capture: pending })
-    const choices = await this.availableWorkspaces(abort.signal)
+    // The preset roster is a Host fact and is independent of the page walk, so it
+    // is read alongside the workspaces rather than after the capture: the reader
+    // should see and be able to change the mode while a long walk is still
+    // running, not only once it finishes.
+    const [presets, choices] = await Promise.all([
+      this.availablePresets(abort.signal),
+      this.availableWorkspaces(abort.signal),
+    ])
+    if (abort.signal.aborted || this.state.capture?.id !== id || this.disposed) return
+    const defaultPreset = presets.ok ? presets.value.find(item => item.isDefault)?.id : undefined
+    const presetOptions = presets.ok
+      ? { presetChoices: presets.value, ...(defaultPreset === undefined ? {} : { presetId: defaultPreset }) }
+      : { presetError: presets.error }
     if (abort.signal.aborted || this.state.capture?.id !== id || this.disposed) return
     const preferred = this.state.transferPreference
     const workspaceId = choices.ok && choices.value.some(item => item.id === preferred?.workspaceId) ? preferred?.workspaceId : undefined
@@ -567,6 +620,7 @@ export class ChatBridgeController {
     const readyOptions = { quick,
       ...(workspaceId === undefined ? {} : { workspaceId }),
       ...(choices.ok ? { workspaces: choices.value } : {}),
+      ...presetOptions,
       ...(choices.ok && preferred !== undefined && workspaceId === undefined ? { noticeKey: 'quick.targetMissing' as const } : {}) }
     this.patch({ capture: { ...pending, ...readyOptions } })
     const read = this.deps.webCarrier.captureCurrent
@@ -574,7 +628,15 @@ export class ChatBridgeController {
     let source: WebConversationCapture | undefined
     try {
       const captured = read === undefined ? errCode('WEB_CAPTURE_UNAVAILABLE', 'page read is unavailable')
-        : await read.call(this.deps.webCarrier, abort.signal)
+        // Live counts while the walk runs. Guarded like every other async result
+        // here: a capture that was closed or superseded must not repaint the
+        // panel, and a poll that lands after the walk ended is simply dropped.
+        : await read.call(this.deps.webCarrier, abort.signal, (progress) => {
+          if (abort.signal.aborted || this.state.capture?.id !== id || this.disposed) return
+          const current = this.state.capture
+          if (current === undefined) return
+          this.patch({ capture: { ...current, progress } })
+        })
       if (abort.signal.aborted || this.state.capture?.id !== id || this.disposed) return
       if (captured.ok) source = captured.value
       built = captured.ok ? await buildWebImport(captured.value, this.deps.now()) : captured
@@ -609,6 +671,21 @@ export class ChatBridgeController {
     const capture = this.state.capture
     if (capture?.phase !== 'ready' || !capture.workspaces?.some(item => item.id === workspaceId)) return
     this.patch({ capture: { ...capture, workspaceId } })
+  }
+
+  /**
+   * Choose the agent preset the imported session is composed under.
+   *
+   * Only known ids are accepted: the roster is what the Host actually declared,
+   * so a stale option from a previous read must not become a created session
+   * under a preset that no longer exists.
+   * @param presetId - id from the roster shown in the dialog.
+   * @returns nothing; the capture state is published.
+   */
+  chooseWebCapturePreset(presetId: string): void {
+    const capture = this.state.capture
+    if (capture?.phase !== 'ready' || !capture.presetChoices?.some(item => item.id === presetId)) return
+    this.patch({ capture: { ...capture, presetId } })
   }
 
   /**
@@ -697,7 +774,8 @@ export class ChatBridgeController {
     if (this.state.capture !== saving || this.disposed) return
     this.closeWebCapture(true)
     await this.prepareWork(saved.value.archiveId, { workspaceId: capture.workspaceId,
-      acceptContext: true, autoCommit: true, quickEnabled: capture.enableQuick === true })
+      acceptContext: true, autoCommit: true, quickEnabled: capture.enableQuick === true,
+      ...(capture.presetId === undefined ? {} : { agentPreset: capture.presetId }) })
   }
 
   /** Close the import wizard. Nothing is written before the user confirms. */
@@ -1022,7 +1100,14 @@ export class ChatBridgeController {
    * @param archiveId - local archive id.
    * @returns nothing; the work state is published.
    */
-  async prepareWork(archiveId: string, transfer?: { workspaceId: string; acceptContext: boolean; autoCommit: boolean; quickEnabled: boolean }): Promise<void> {
+  async prepareWork(archiveId: string, transfer?: {
+    workspaceId: string
+    acceptContext: boolean
+    autoCommit: boolean
+    quickEnabled: boolean
+    /** Preset chosen in the capture dialog; undefined keeps the Host default. */
+    agentPreset?: string
+  }): Promise<void> {
     if (this.disposed || this.state.work?.committing === true || this.state.transferSettings !== undefined) return
     this.clearKeys(['archiveDialog'])
     const requestId = this.deps.newRequestId()
@@ -1068,6 +1153,7 @@ export class ChatBridgeController {
       preview: { ...preview.value, workspaceId: workspaceId ?? null },
       acceptContext: transfer !== undefined && workspaceId !== undefined && transfer.acceptContext,
       ...(choices?.ok ? { workspaces: choices.value } : {}),
+      ...(transfer?.agentPreset === undefined ? {} : { agentPreset: transfer.agentPreset }),
       ...(transfer === undefined || workspaceId === undefined ? {} : { preferenceAfterCommit: {
         schemaVersion: 1, policy: TRANSFER_POLICY, workspaceId, quickEnabled: transfer.quickEnabled } }) } })
     if (transfer?.autoCommit === true && workspaceId !== undefined) await this.commitWork()
@@ -1115,6 +1201,7 @@ export class ChatBridgeController {
         expectedFingerprint: work.preview.fingerprint,
         ...(work.preview.workspaceId === null ? {} : { workspaceId: work.preview.workspaceId }),
         acceptUnestimatedContext: work.acceptContext === true,
+        ...(work.agentPreset === undefined ? {} : { agentPreset: work.agentPreset }),
       },
       work.preview,
     )

@@ -70,6 +70,28 @@ export const en = {
   'capture.sourceKind': 'Webpage capture',
   'capture.sourceLabel': 'Source',
   'capture.loading': 'Preparing workspaces and scrolling to load the whole conversation…',
+  'capture.progress': '{collected} captured · list position 0–{seen} · step {step} · {seconds}s',
+  'capture.progressGap': '⚠ {missing} missing in between (rows the page never rendered are marked "content not rendered")',
+  'capture.progressAtBottom': '· bottom reached',
+  'capture.total': '({kept} to write / {captured} captured, {seen} list positions)',
+  // Pre-save count check. {kept} is the number actually written into the work
+  // session; the captured count and the list positions are page-side process
+  // numbers, so a shortfall is named rather than folded into one total.
+  'capture.verifyMatch': 'Count check: {captured} captured, {kept} to be written into the work session — the two agree.',
+  'capture.verifyRemoved': 'Count check: {captured} captured, you removed {removed}, {kept} to be written.',
+  'capture.verifyGap': 'Count check: the list reached position {seen} and {captured} were captured, so {missing} positions held no readable content (kept as "content not rendered" placeholders).',
+  'capture.verifyUnwritten': 'Count check: {captured} captured but only {kept} to be written — {dropped} short. Do not save yet; re-capture or import manually.',
+  'capture.presetLabel': 'Mode for the imported session',
+  'capture.presetDefault': '(default)',
+  'capture.presetHint': 'A session keeps the mode it was created with; to change it, import again.',
+  'capture.presetUnavailable': 'The mode list could not be read; the import will use the default mode.',
+  // Display names of the shipped presets, mirroring DSH's own dictionary so the
+  // mode follows the active DSH language. User-authored presets keep their name.
+  'preset.standard': 'Standard',
+  'preset.chat': 'Chat',
+  'preset.ptc': 'PTC',
+  'preset.minimal': 'Minimal',
+  'preset.cordis': 'Create',
   'capture.saving': 'Saving…',
   'capture.manual': 'Import manually',
   'capture.scopeNote': 'This capture scrolls the virtual list to load the whole conversation. Completeness follows what the webpage loaded; the server count is not confirmed. Review the message count and text below.',
@@ -233,6 +255,7 @@ export const en = {
   'error.importStage': 'Failed stage: {stage} (plugin {build})',
   'error.importFault': 'Diagnostic code: {fault}',
   'error.importService': 'Missing Host service: {service}',
+  'error.storageOperation': 'Local storage operation failed: {operation}',
   'error.importBuildMismatch': 'Host {host} / UI {client}: versions differ. Fully exit DSH and reopen it.',
   'diagnostic.clientPrepare': 'Prepare transfer request',
   'diagnostic.clientRpc': 'Request native-history import',

@@ -32,6 +32,33 @@ export interface WebConversationCapture {
 }
 
 /**
+ * Live progress of one capture walk, reported while it runs.
+ *
+ * Only the page can see these numbers: the virtual list mounts a handful of rows
+ * at a time, so the count has to come from the reader as it walks. `seen` is the
+ * point of the whole type — the list key is an ordinal, so one past the highest
+ * key observed is exactly how far down the list the walk has reached. When
+ * `seen` and `collected` agree, every position between them was read, which is
+ * the difference between "the export looks complete" and a check that says so.
+ */
+export interface CaptureProgress {
+  /** Distinct messages collected so far. */
+  collected: number
+  /** One past the highest ordinal list key observed; 0 when keys are not ordinals. */
+  seen: number
+  /** Rows mounted but never hydrated; the reader records these with a placeholder. */
+  blank: number
+  /** Scroll steps taken. */
+  step: number
+  /** Scroll container height in pixels, so the reader can gauge what is left. */
+  height: number
+  /** Whether the walk has reached the bottom of the list. */
+  atBottom: boolean
+  /** Milliseconds since the walk started. */
+  elapsedMs: number
+}
+
+/**
  * How much of the source the archive is known to contain.
  * `user-supplied` only means "the set the user handed us" — it never proves a
  * full web-version conversation history. `unknown` is used for raw text with
@@ -222,8 +249,18 @@ export interface WebCarrierTarget {
 export interface WebCarrierPort {
   readonly capability: CapabilityStatus
   open(target?: WebCarrierTarget): Result<undefined>
-  /** User-triggered page read; unsupported hosts may omit it. No navigation or submission. */
-  captureCurrent?(signal: AbortSignal): Promise<Result<WebConversationCapture>>
+  /**
+   * User-triggered page read; unsupported hosts may omit it.
+   *
+   * No navigation or submission. `onProgress` is called while the walk runs with
+   * the counts only the page can see, so the panel can show how far it has got
+   * instead of an indefinite "loading" note; a carrier that cannot report
+   * progress simply never calls it.
+   */
+  captureCurrent?(
+    signal: AbortSignal,
+    onProgress?: (progress: CaptureProgress) => void,
+  ): Promise<Result<WebConversationCapture>>
   dispose(): void
 }
 
@@ -242,6 +279,14 @@ export interface WorkImportRequest {
   workspaceId?: string
   /** User explicitly accepts imported context before a native capacity estimate. */
   acceptUnestimatedContext?: boolean
+  /**
+   * Agent preset the new session is composed under.
+   *
+   * Absent means "the Host's default", which keeps older callers and retries
+   * identical. A preset can only be chosen at creation: once a session records
+   * one, the Host refuses to change it (`agent-preset/locked`).
+   */
+  agentPreset?: string
 }
 
 /** Attachment accounting shown in the handoff preview. */
@@ -310,6 +355,13 @@ export interface WorkImportPort {
   readonly capability: CapabilityStatus
   /** Wait for a usable native projection; callers can cancel preparation. */
   listWorkspaces?(signal?: AbortSignal): Promise<Result<WorkspaceChoice[]>>
+  /**
+   * Agent presets the imported session may be composed under.
+   *
+   * Optional: an environment without a Host preset registry omits it, and the
+   * import then runs under whatever that Host defaults to.
+   */
+  listPresets?(signal?: AbortSignal): Promise<Result<readonly PresetChoice[]>>
   prepare(request: WorkImportRequest): Promise<Result<WorkImportPreview>>
   commit(request: WorkImportRequest, preview: WorkImportPreview): Promise<Result<WorkImportReceipt>>
   dispose(): void
@@ -317,3 +369,17 @@ export interface WorkImportPort {
 
 /** Existing workspace choices, supplied by the native workspace registry. */
 export interface WorkspaceChoice { id: string; title: string; path: string }
+
+/**
+ * One selectable agent preset, reduced to what a reader needs to choose.
+ *
+ * Kept here rather than in the RPC module because both the wire contract and the
+ * importer ports carry it; `history-rpc.ts` re-exports it for the Host.
+ */
+export interface PresetChoice {
+  id: string
+  name?: string
+  description?: string
+  /** Whether a session naming no preset composes this one. */
+  isDefault: boolean
+}

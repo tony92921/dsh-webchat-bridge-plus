@@ -11,6 +11,7 @@ import type { ChatSnapshot } from '../src/shared/contracts'
 import { buildImport } from '../src/import/build-snapshot'
 import {
   DATABASE_NAME,
+  DATABASE_VERSION,
   IndexedDbArchiveRepository,
   openArchiveRepository,
 } from '../src/storage/indexeddb-repository'
@@ -167,6 +168,34 @@ describe('IndexedDbArchiveRepository', () => {
     expectErr(await openArchiveRepository(undefined as unknown as IDBFactory), 'STORAGE_UNAVAILABLE')
   })
 
+  it('adds the indexes a migration-created database is missing', async () => {
+    // A database created from a key-path-only store list — what the rename
+    // migration used to write — has the `summaries` store but none of its
+    // indexes. `save()` uses `summaries.index('fingerprint')`, so every save
+    // then failed with NotFoundError, which the reader saw as "local storage
+    // unavailable". Opening must repair the schema in place, keeping records.
+    const factory = new IDBFactory()
+    const seeded = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = factory.open(DATABASE_NAME, 1)
+      request.onupgradeneeded = () => {
+        request.result.createObjectStore('summaries', { keyPath: 'archiveId' })
+        request.result.createObjectStore('archives', { keyPath: 'archiveId' })
+      }
+      request.onsuccess = () => { resolve(request.result) }
+      request.onerror = () => { reject(request.error) }
+    })
+    // Confirm the seed really is the broken shape this test is about.
+    expect(Array.from(seeded.transaction('summaries').objectStore('summaries').indexNames)).toEqual([])
+    seeded.close()
+
+    const repository = expectOk(await openArchiveRepository(factory))
+    const snapshot = await makeSnapshot('repaired record', 'Repaired')
+    expect(expectOk(await repository.save(snapshot)).duplicate).toBe(false)
+    // A second identical capture is deduplicated by the repaired unique index.
+    expect(expectOk(await repository.save(snapshot)).duplicate).toBe(true)
+    repository.dispose()
+  })
+
   it('uses the documented database name', () => {
     expect(DATABASE_NAME).toBe('dsh-webchat-bridge-plus.archives.v1')
   })
@@ -222,7 +251,7 @@ describe('MemoryArchiveRepository (tests and marked development previews only)',
  */
 async function writeRaw(factory: IDBFactory, store: string, record: unknown): Promise<void> {
   const db = await new Promise<IDBDatabase>((resolve, reject) => {
-    const request = factory.open(DATABASE_NAME, 1)
+    const request = factory.open(DATABASE_NAME, DATABASE_VERSION)
     request.onsuccess = () => { resolve(request.result) }
     request.onerror = () => { reject(request.error) }
   })

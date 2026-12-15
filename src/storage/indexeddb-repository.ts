@@ -45,8 +45,19 @@ export const DATABASE_NAME = 'dsh-webchat-bridge-plus.archives.v1'
  */
 export const LEGACY_DATABASE_NAME = 'dsh-chat-bridge.archives.v1'
 
-/** Schema version of the database (independent of the snapshot schema version). */
-export const DATABASE_VERSION = 1
+/**
+ * Schema version of the database (independent of the snapshot schema version).
+ *
+ * Version 2 repairs a database that version 1 created without its indexes. The
+ * rename migration (see `legacy-rename.ts`) once created this database from a
+ * store list that named key paths only, so `summaries` could exist with no
+ * `fingerprint` index at all. Opening at the same version does not run
+ * `onupgradeneeded`, so the missing index was never added and every save failed
+ * with `NotFoundError` — reported to the reader as "local storage unavailable".
+ * The upgrade below adds whatever is missing, which repairs those databases in
+ * place without touching the records they hold.
+ */
+export const DATABASE_VERSION = 2
 
 /** Object store holding list projections. */
 const SUMMARY_STORE = 'summaries'
@@ -207,7 +218,13 @@ function storageFailure(error: unknown, operation: string): Result<never> {
   if (isQuotaError(error)) {
     return errCode('STORAGE_QUOTA_EXCEEDED', 'archive storage is full', { detail: { operation } })
   }
-  return errCode('STORAGE_UNAVAILABLE', 'archive storage operation failed', { detail: { operation } })
+  // Carry the DOMException *name* (VersionError, InvalidStateError, ...): it is
+  // a small stable token from the platform, not user content, and without it a
+  // failed open reports only "operation failed" — which cannot be told apart
+  // from "no IndexedDB at all" after the fact.
+  const name = error instanceof Error ? error.name : undefined
+  return errCode('STORAGE_UNAVAILABLE', 'archive storage operation failed',
+    name === undefined ? { detail: { operation } } : { detail: { operation, name } })
 }
 
 /**
@@ -220,9 +237,16 @@ async function openDatabase(factory: IDBFactory): Promise<Result<IDBDatabase>> {
     const req = factory.open(DATABASE_NAME, DATABASE_VERSION)
     req.onupgradeneeded = () => {
       const db = req.result
-      if (!db.objectStoreNames.contains(SUMMARY_STORE)) {
-        const summaries = db.createObjectStore(SUMMARY_STORE, { keyPath: 'archiveId' })
+      // Adopt an existing store rather than skipping it: a database created by
+      // the rename migration has the store but none of its indexes, and a
+      // version bump is the only chance to add them.
+      const summaries = db.objectStoreNames.contains(SUMMARY_STORE)
+        ? req.transaction!.objectStore(SUMMARY_STORE)
+        : db.createObjectStore(SUMMARY_STORE, { keyPath: 'archiveId' })
+      if (!summaries.indexNames.contains(FINGERPRINT_INDEX)) {
         summaries.createIndex(FINGERPRINT_INDEX, 'fingerprint', { unique: true })
+      }
+      if (!summaries.indexNames.contains(UPDATED_AT_INDEX)) {
         summaries.createIndex(UPDATED_AT_INDEX, 'sortKey', { unique: false })
       }
       if (!db.objectStoreNames.contains(ARCHIVE_STORE)) {

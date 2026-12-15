@@ -1,6 +1,7 @@
 import vm from 'node:vm'
 import { describe, expect, it } from 'vitest'
 import { currentConversationScript } from '../src/adapters/deepseek-page-reader'
+import { captureProgressScript } from '../src/adapters/deepseek-page-reader'
 import { buildWebImport } from '../src/import/build-snapshot'
 import { parseArchiveDocument, serializeArchiveDocument } from '../src/import/export-archive'
 import { validateWebCapture, WEB_CAPTURE_ADAPTER, WEB_CAPTURE_CANCEL_KEY } from '../src/import/web-capture'
@@ -241,14 +242,60 @@ function scrolledPage(messages: Array<{ id: string; role: 'user' | 'assistant'; 
   }
 }
 
-function runReader(fixture: PageFixture): Promise<unknown> {
-  return vm.runInNewContext(fixture.setup + '\n' + currentConversationScript(), {
+function runReader(fixture: PageFixture, maxWalkMs?: number): Promise<unknown> {
+  return vm.runInNewContext(fixture.setup + '\n' + currentConversationScript(false, maxWalkMs), {
     location: { origin: 'https://chat.deepseek.com', pathname: '/a/test' }, URL, TextEncoder, Node: { TEXT_NODE: 3 },
     setTimeout, HTMLElement: FakeElement,
   })
 }
 
+/**
+ * Run the reader in a document whose animation frames never fire.
+ *
+ * This is what a hidden guest looks like: `display: none` suspends
+ * `requestAnimationFrame` entirely. Waiting on a frame alone would hang the
+ * walk until the transport gave up and lost the whole capture, which is exactly
+ * how a long conversation failed with a timeout even though the page was fine.
+ * @param fixture - the page fixture.
+ * @returns the reader's result.
+ */
+function runReaderWithPausedFrames(fixture: PageFixture): Promise<unknown> {
+  return vm.runInNewContext(fixture.setup + '\n' + currentConversationScript(), {
+    location: { origin: 'https://chat.deepseek.com', pathname: '/a/test' }, URL, TextEncoder, Node: { TEXT_NODE: 3 },
+    setTimeout,
+    HTMLElement: FakeElement,
+    // Never invokes its callback, exactly like a non-rendered document.
+    requestAnimationFrame: () => 0,
+  })
+}
+
 describe('scrolled virtual-list capture', () => {
+  describe('progress channel', () => {
+    it('reports null when no reader holds the slot', () => {
+      expect(vm.runInNewContext(captureProgressScript('__probe'), {})).toBeNull()
+    })
+
+    it('reports the counts a running reader published', () => {
+      const slot = { canceled: false, collected: 128, seen: 132, blank: 1,
+        step: 64, height: 99000, atBottom: false, elapsedMs: 42300 }
+      expect(vm.runInNewContext(captureProgressScript('__probe'), { __probe: slot }))
+        .toEqual({ collected: 128, seen: 132, blank: 1, step: 64, height: 99000, atBottom: false, elapsedMs: 42300 })
+    })
+
+    it('normalizes a slot written by an older build', () => {
+      // A reader from a build before progress reporting publishes only `canceled`;
+      // the panel must show zeros rather than `undefined` as a count.
+      expect(vm.runInNewContext(captureProgressScript('__probe'), { __probe: { canceled: false } }))
+        .toEqual({ collected: 0, seen: 0, blank: 0, step: 0, height: 0, atBottom: false, elapsedMs: 0 })
+    })
+
+    it('never reports a non-numeric count as NaN', () => {
+      const slot = { canceled: false, collected: 'nope', seen: null, step: Number.NaN }
+      expect(vm.runInNewContext(captureProgressScript('__probe'), { __probe: slot }))
+        .toEqual({ collected: 0, seen: 0, blank: 0, step: 0, height: 0, atBottom: false, elapsedMs: 0 })
+    })
+  })
+
   it('settles on the swapped window instead of sleeping a fixed time per step', () => {
     // The walk used to sleep 180 ms on every step whether or not the list had
     // drawn, which is why a very long conversation ran out of its budget before
@@ -291,6 +338,46 @@ describe('scrolled virtual-list capture', () => {
     expect(value.messages.map(m => m.id)).toEqual(['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', '13', '14'])
     expect(value.messages.map(m => m.content)).toEqual(messages.map(m => m.content))
     expect(value.messages[0]?.role).toBe('user')
+  })
+
+  it('finishes the walk even when animation frames never fire', async () => {
+    // A hidden guest (the review dialog keeps the page `display: none`) pauses
+    // `requestAnimationFrame`. Waiting on a frame alone would hang the walk for
+    // the whole transport budget and lose the capture; the wait races the frame
+    // with a timer so it always completes.
+    const messages = [
+      { id: '1', role: 'user' as const, content: 'one' },
+      { id: '2', role: 'assistant' as const, content: 'two' },
+      { id: '3', role: 'user' as const, content: 'three' },
+      { id: '4', role: 'assistant' as const, content: 'four' },
+      { id: '5', role: 'user' as const, content: 'five' },
+      { id: '6', role: 'assistant' as const, content: 'six' },
+    ]
+    const result = await runReaderWithPausedFrames(scrolledPage(messages))
+    const value = (result as { ok: true; value: { messages: Array<{ id: string }> } }).value
+    expect(value.messages.map(message => message.id)).toEqual(['1', '2', '3', '4', '5', '6'])
+  })
+
+  it('stops at its own deadline and keeps what it collected', async () => {
+    // A virtual list grows as it loads, so a very long conversation can keep
+    // revealing rows past any step count. The walk must stop itself and return
+    // the messages it has — the envelope is `partial` either way — rather than
+    // being killed by the transport, which loses the entire capture.
+    const messages = [
+      { id: '1', role: 'user' as const, content: 'one' },
+      { id: '2', role: 'assistant' as const, content: 'two' },
+      { id: '3', role: 'user' as const, content: 'three' },
+      { id: '4', role: 'assistant' as const, content: 'four' },
+      { id: '5', role: 'user' as const, content: 'five' },
+      { id: '6', role: 'assistant' as const, content: 'six' },
+    ]
+    // A zero budget expires before the first step, so the walk takes the
+    // deadline path deterministically instead of depending on wall-clock timing.
+    const result = await runReader(scrolledPage(messages), 0)
+    expect((result as { ok: boolean }).ok).toBe(true)
+    const envelope = result as { ok: true; value: { messages: unknown[]; completeness: string }; probe?: string }
+    expect(envelope.value.completeness).toBe('partial')
+    expect(envelope.probe).toContain('walk-deadline')
   })
 
 

@@ -497,3 +497,34 @@ interface ArchiveRepository {
 **分组取「行之前最近的那个组头」（1.0.55 修正）**：同层里组头在前、该段的行在后，所以**最后一个**位于该行之前的组头才是它所在的段。此前取第一个匹配会把同一段里**前一条对话的标题**当成组头，也会让置顶行继承置顶区块上方的「今天」而被打上不属于它的日期。行锚点本身同样是「短文本、内部无链接」，因此组头判定必须显式排除 `a` 元素与其 `href`。
 - 侧栏样式表受既有约束：每条选择器必须以 `.dshcb-` 开头（`tests/client-bundle.test.ts` 强制），因此隐藏规则写成以 `.dshcb-web-region` 开头的兄弟选择器，而非独立的属性选择器。
 - 回归测试（`tests/sidebar-region.test.ts`）：`regionAction` 的四种结果；标题渲染与容器标记；点击经端口而非裸 href；当前会话 `aria-current` 不重建行；刷新/加载更多分别以 `false`/`true` 调用端口；到底后单次点击即重试；网页侧栏折叠时控件仍可点、文案就地说明、且不会自动反复请求；无新增时停止自动请求；本地过滤与无匹配文案；各失败与空态文案；空列表隐藏搜索框；销毁后脱离宿主且迟到的快照不再重建。`tests/dom-stub.ts` 补了 `insertBefore`（真实挂载路径在用），使该路径可被同一套语义 DOM 覆盖。
+
+## 32. v1.1.5 采集弹窗的条数核对与导入模式选择
+
+两项需求都落在「核对当前网页对话」这一个弹窗里：保存前要说清**究竟有多少条会真的写进工作会话**，以及**导入后按哪个模式运行**。
+
+**条数核对必须点名 `kept`，不能只给一个总数（1.1.5）**：弹窗原先只打印一行括号汇总（保留 / 采集 / 列表位置）。读者无法从这一行看出哪个数字才是最终写进会话的条数，于是一旦两个数不一致，看起来就像"采集完了但保存少了一半"。现在 `CaptureCountCheck` 按三件事分别说话：
+
+- 一致时：`capture.verifyMatch`，明写"采集 N 条，将写入工作会话 N 条"。
+- 预览里删过消息时：`capture.verifyRemoved`，把 `removed` 单独点出来，而不是让读者自己做减法。
+- 列表跳位时：`capture.verifyGap`，说明"走到第 N 个位置、采到 M 条、中间 K 个位置没有内容"，并指出这些位置**已按「内容未渲染」保留占位**——占位是条数的一部分，不是丢条。
+- `kept > captured`（正常删除不可能出现）：报 `capture.verifyUnwritten` 并提示先别保存。这说明重建链路坏了，此时说"保留 500 / 采集 480"只会让人更糊涂。
+
+**这里只比对条数，不比对正文**：正文一致性由保存时的 `verifyHistoryConsistency`（原文与归一化历史必须可互相复现）和 Host 播种后的 `readback` 各自把关，二者不一致是**直接失败导入**而不是显示警告。因此这个弹窗里的提示只描述传输规模，不承担内容正确性。
+
+**模式只能在创建时选，事后改不了（1.1.5）**：`agentPresets.select()` 对"日志已记录 preset 的会话"抛 `agent-preset/locked`，而导入在创建时就写了 `meta.agentPreset`（`history-service.ts`），所以**导入后再切模式是不可能的**。据此：
+
+- 选择器放在采集弹窗、保存之前，并在多于一个模式时用 `capture.presetHint` 明说"会话创建后模式即固定，想换请重新导入"。
+- `WebCaptureState.presetChoices` 来自 `HistoryRemote.listPresets()`（Host 侧走 `agentPresets.remoteExportList()`）：只有 `remoteExportList` 带 `isDefault`，"默认"这个事实才是可显示的。`broken` 的声明**不列出**——选了也组不出可用会话。
+- 默认模式**预选中**，因此不动这个控件的读者得到与旧版本完全一样的结果。
+- 名单读不到时（`presetError`）导入**照常进行**，走 Host 默认模式，只在弹窗里加一行 `capture.presetUnavailable`。这是刻意的降级方向：模式选择是便利功能，不该让它拦住一次已经采集好的导入。
+- `chooseWebCapturePreset` 只接受名单里存在的 id。旧一次读取留下的选项不能变成"用已不存在的模式创建会话"。
+
+**信封只允许长出一个字段（1.1.5）**：`HistoryImportRequest` 仍是"四个键，或者四个键加 `agentPreset`"，键数不符即拒绝——这条边界靠数键数来挡住不认识的字段，所以新增字段必须同时放宽校验。`agentPreset` **缺省时整个键不出现**（不是 `undefined`），因为 retry 的 `identity` 是请求的规范化 JSON 哈希：带一个 `undefined` 键会让同一操作重试时哈希变化，从而被当成"请求身份改变"。`PresetChoice` 定义在 `shared/contracts.ts`（`history-rpc.ts` 重新导出），因为 Ports 与 wire 都要用它。
+
+**归档记录里的整数是 V8 zigzag varint，直接当无符号读会正好翻倍（实测教训）**：核对 `messageCount` 时曾把 IndexedDB leveldb 记录里的 varint 按无符号解出 `1040`，并据此判断"归档 1040 条、DSH 只有 521 条，少了将近一半"。**这个结论是错的**：V8 `ValueSerializer` 的 `kInt32`（tag `I`）载荷是 **zigzag** 编码，正确解码为 `520`；同一个记录里 `originalBytes` 也从误读的 3045184 还原为 1522592，**两个数恰好都翻倍**——这正是 zigzag 的特征，而不是巧合。用修正后的数字核对，归档 `history.messages`、DSH 会话内容消息、摘要 `messageCount` **三处都是 520**，1:1 无截断（DSH 侧统计出的 521 含 1 条挂在首条 `user/message` 上的引用上下文头，实际内容消息 520）。
+
+教训有两层：**其一**，跨编码读取（这里的 zigzag、V8 结构化克隆头）必须先用一个已知值反证解码器，否则"看起来不合理的大数字"其实是解码错误。**其二**，把这种未证实的数字当场报给用户"少了将近一半"，比不说更糟——比对必须在同一套可信数值上做，做不到就先说做不到。
+
+**回归测试（`tests/capture-preset.test.ts`）**：默认模式被预选中；已知 id 可切换、不在名单里的 id 被拒；名单读不到时仍进入 `ready` 且 `presetId` 为空、`presetError` 有值；信封携带合法 preset、缺省时键不存在、非法 id 与多余键被拒（snapshot 经真实 `buildWebImport` 生成，不用手写假数据）。
+
+**模式下拉用中文，且不硬编码在文案里（1.1.7）**：内置模式在 DSH 里**不发布自己的 `name`**（registry 的约定：shipped preset 无 name，显示文案来自 locale 字典），所以第一版下拉框直接显示 `standard` / `chat` / `ptc` 这些英文 id，用户看不懂。修法是给插件字典加五个内置模式 key（`preset.standard` = 标准模式、`preset.chat` = 聊天模式、`preset.ptc` = PTC 模式、`preset.minimal` = 极简模式、`preset.cordis` = 创造模式），中文值**取自 DSH asar 里自带的官方字典**（核对过，不是自己编的），英文值对齐 DSH 英文文案。`presetName()` 用「有无 `name`」区分：内置模式（无 name）走字典、跟随 DSH 当前语言；用户自建模式有自己的 `name`，**任何语言下原样显示、绝不翻译**。未知的无名 id 回退到 id 本身。这样既显示中文，又不依赖去猜 DSH 内部 locale 命名空间名。`tests/capture-preset.test.ts` 断言中英文映射、自定义名不翻译、未知 id 回退。

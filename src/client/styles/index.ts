@@ -100,6 +100,9 @@ export const PLUGIN_STYLES = `
 }
 .dshcb-card-title { display: flex; align-items: center; gap: 8px; font-weight: 600; margin: 0; }
 .dshcb-card-hint { color: var(--dsw-alias-label-tertiary, #77777f); font-size: 12px; margin: 0; }
+/* Live capture counts: tabular figures so the numbers do not jitter as they tick. */
+.dshcb-capture-progress { font-variant-numeric: tabular-nums; margin-top: 4px; }
+.dshcb-capture-total { font-variant-numeric: tabular-nums; font-weight: 400; opacity: 0.8; }
 
 
 /* Archive list ------------------------------------------------------------ */

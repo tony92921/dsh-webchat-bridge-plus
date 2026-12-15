@@ -102,6 +102,16 @@ export function errorText(t: Translate, error: ArchiveError): string {
     const service = historyHostService(error.detail?.service)
     if (service !== undefined) lines.push(t('error.importService', { service }))
   }
+  // Storage failures name the operation, and the platform's exception name when
+  // there is one: without it "storage is unavailable" cannot be told apart from
+  // a blocked upgrade or a missing IndexedDB after the fact. Both are short
+  // structural tokens, never user content.
+  const operation = error.detail?.operation
+  if (typeof operation === 'string' && operation !== '') {
+    const name = error.detail?.name
+    const label = typeof name === 'string' && name !== '' ? `${operation} / ${name}` : operation
+    lines.push(t('error.storageOperation', { operation: label }))
+  }
   return lines.join('\n')
 }
 

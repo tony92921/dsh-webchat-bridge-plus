@@ -1,8 +1,110 @@
 import type { ReactNode } from 'react'
+import type { CaptureProgress, PresetChoice } from '../../shared/contracts'
 import type { Translate } from '../presentation'
 import type { ChatBridgeController, WebCaptureState } from '../state/controller'
 import { Modal } from './Modal'
 import { ErrorBanner } from './Notices'
+
+/**
+ * Locale key for a shipped preset's own copy, mirroring the id→key table the
+ * preset registry uses. Shipped presets publish no `name`, so their display text
+ * must come from a dictionary; a user-authored preset carries its own `name` and
+ * is deliberately not translated here.
+ */
+const BUILT_IN_PRESET_KEYS: Readonly<Record<string, Parameters<Translate>[0]>> = {
+  standard: 'preset.standard',
+  chat: 'preset.chat',
+  ptc: 'preset.ptc',
+  minimal: 'preset.minimal',
+  cordis: 'preset.cordis',
+}
+
+/** Display name of one preset choice: shipped copy in the active language, or its own name. */
+export function presetName(t: Translate, preset: PresetChoice): string {
+  const key = preset.name === undefined ? BUILT_IN_PRESET_KEYS[preset.id] : undefined
+  return key === undefined ? (preset.name ?? preset.id) : t(key)
+}
+
+/**
+ * Live counts under the "loading" note.
+ *
+ * A long conversation takes minutes, and a spinner says nothing about whether
+ * the walk is advancing or stuck. These are the page's own numbers: `seen` is
+ * one past the highest list position the walk reached, so when it is larger than
+ * `collected` a position in between was skipped — the one thing worth knowing
+ * before saving a capture the reader will rely on.
+ * @param props - the translator and the latest counts, absent until the first poll.
+ * @returns the progress line, or null before any count has arrived.
+ */
+function CaptureProgressLine({ t, progress }: { t: Translate; progress: CaptureProgress | undefined }): ReactNode {
+  if (progress === undefined) return null
+  const seconds = Math.round(progress.elapsedMs / 100) / 10
+  // `seen` is 0 when the list keys are not ordinals, which makes the shortfall
+  // unmeasurable; report no gap rather than a wrong one.
+  const missing = progress.seen > 0 ? Math.max(0, progress.seen - progress.collected) : 0
+  return (
+    <p className="dshcb-card-hint dshcb-capture-progress">
+      {t('capture.progress', {
+        collected: progress.collected,
+        seen: progress.seen,
+        step: progress.step,
+        seconds,
+      })}
+      {missing > 0 ? ` ${t('capture.progressGap', { missing })}` : ''}
+      {progress.atBottom ? ` ${t('capture.progressAtBottom')}` : ''}
+    </p>
+  )
+}
+
+/**
+ * The pre-save count check.
+ *
+ * Three numbers describe one capture and they are not interchangeable:
+ * `captured` is what the page yielded, `kept` is what will actually be written
+ * into the work session after preview removals, and `seen` is how far down the
+ * list the walk reached. The dialog used to print them as one bracketed total,
+ * which reads like a single authoritative figure and hides the one number a
+ * reader needs before saving — `kept`. Each line below names its own number, and
+ * a shortfall says so instead of leaving the reader to do the subtraction.
+ *
+ * Only counts are compared here. The message text is verified separately by
+ * `verifyHistoryConsistency` when the archive is written, and by the Host's
+ * readback after seed; a mismatch found there fails the import rather than
+ * showing a warning, so a warning here is about the size of the transfer only.
+ *
+ * @param props - translate seat and the counts for the capture under review.
+ * @returns the check line, or null when the capture holds no messages.
+ */
+function CaptureCountCheck({ t, capture }: { t: Translate; capture: WebCaptureState }): ReactNode {
+  const built = capture.built
+  const source = capture.source
+  if (built === undefined || source === undefined) return null
+  if (built.snapshot.history.kind !== 'messages') return null
+  const captured = source.messages.length
+  const kept = built.snapshot.history.messages.length
+  const removed = Math.max(0, captured - kept)
+  const seen = capture.progress?.seen ?? 0
+  const missing = seen > 0 ? Math.max(0, seen - captured) : 0
+  // `kept` above `captured` cannot happen through removal; if it ever does, the
+  // rebuild is broken and saying "500 kept of 480 captured" would be nonsense.
+  if (kept > captured) {
+    return <p className="dshcb-warnings dshcb-capture-check">{t('capture.verifyUnwritten', {
+      captured, kept, dropped: kept - captured,
+    })}</p>
+  }
+  return (
+    <div className="dshcb-capture-check">
+      <p className="dshcb-card-hint">
+        {t(removed > 0 ? 'capture.verifyRemoved' : 'capture.verifyMatch', { captured, kept, removed })}
+      </p>
+      {missing > 0 ? (
+        <p className="dshcb-card-hint">
+          {t('capture.verifyGap', { captured, seen, missing })}
+        </p>
+      ) : null}
+    </div>
+  )
+}
 
 /** Page text is rendered as text nodes; website HTML never enters the host DOM. */
 export function WebCaptureDialog({ t, controller, capture }: {
@@ -23,7 +125,12 @@ export function WebCaptureDialog({ t, controller, capture }: {
         disabled={saving || !capture.acceptedScope || capture.acceptContext !== true || capture.workspaceId === undefined}
         onClick={() => { void controller.saveWebCaptureToWork() }}>{t(saving ? 'capture.saving' : 'quick.create')}</button>}
     </>}>
-    {capture.phase === 'loading' ? <p role="status">{t('capture.loading')}</p> : null}
+    {capture.phase === 'loading' ? (
+      <div role="status">
+        <p>{t('capture.loading')}</p>
+        <CaptureProgressLine t={t} progress={capture.progress} />
+      </div>
+    ) : null}
     {saving ? <p role="status">{t('quick.progress')}</p> : null}
     {capture.error === undefined ? null : <ErrorBanner t={t} error={capture.error} />}
     {capture.noticeKey === undefined ? null : <p className="dshcb-warnings">{t(capture.noticeKey)}</p>}
@@ -47,8 +154,30 @@ export function WebCaptureDialog({ t, controller, capture }: {
           statements above already say what the scope is and what is missing, and
           what actually records that a capture is incomplete is the archive's own
           `completeness: partial`, not a line of prose repeated on every save. */}
+      {capture.presetChoices === undefined || capture.presetChoices.length === 0 ? (
+        // A deployment with no roster still imports; saying nothing about the
+        // mode would be more confusing than one line explaining why there is no
+        // choice here.
+        capture.presetError === undefined
+          ? null
+          : <p className="dshcb-card-hint">{t('capture.presetUnavailable')}</p>
+      ) : <>
+        <label className="dshcb-label" htmlFor="dshcb-capture-preset">{t('capture.presetLabel')}</label>
+        <select id="dshcb-capture-preset" className="dshcb-input" value={capture.presetId ?? ''} disabled={saving}
+          onChange={event => { controller.chooseWebCapturePreset(event.target.value) }}>
+          {capture.presetChoices.map(item => (
+            <option key={item.id} value={item.id}>
+              {presetName(t, item)}{item.isDefault ? ` ${t('capture.presetDefault')}` : ''}
+            </option>
+          ))}
+        </select>
+        {capture.presetChoices.length > 1 ? <p className="dshcb-card-hint">{t('capture.presetHint')}</p> : null}
+      </>}
       {snapshot.history.kind !== 'messages' ? null : (
-        <CaptureMessages t={t} controller={controller} capture={capture} />
+        <>
+          <CaptureCountCheck t={t} capture={capture} />
+          <CaptureMessages t={t} controller={controller} capture={capture} />
+        </>
       )}
     </>}
   </Modal>
@@ -78,7 +207,22 @@ function CaptureMessages({ t, controller, capture }: {
   return (
     <div className="dshcb-preview-messages">
       <div className="dshcb-preview-head">
-        <span className="dshcb-label">{t('import.previewMessages')}</span>
+        <span className="dshcb-label">
+          {t('import.previewMessages')}
+          {/* The walk's own totals, kept visible after it finishes: the count is
+              what a reader checks against the page before saving, and the walk
+              reached `seen` list positions to produce it. */}
+          {capture.progress === undefined ? null : (
+            <span className="dshcb-capture-total">
+              {' '}
+              {t('capture.total', {
+                kept: kept.length,
+                captured: source.messages.length,
+                seen: capture.progress.seen,
+              })}
+            </span>
+          )}
+        </span>
         {removed.size === 0 ? null : (
           <button type="button" className="dshcb-button" onClick={() => { controller.restoreCaptureMessages() }}>
             {t('import.restoreAll')}

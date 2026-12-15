@@ -5,7 +5,7 @@ import type { IConversation } from '@deepseek-ai/dsh-client-ui-conversation/clie
 import type { UiWorkspace } from '@deepseek-ai/dsh-client-ui-workspace/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type {
-  ArchiveRepository, CapabilityStatus, ChatSnapshot, WorkImportPort,
+  ArchiveRepository, CapabilityStatus, ChatSnapshot, PresetChoice, WorkImportPort,
   WorkImportRequest, WorkImportPreview, WorkImportReceipt, WorkspaceChoice,
 } from '../shared/contracts'
 import { errCode, ok, type Result } from '../shared/errors'
@@ -98,6 +98,18 @@ class NativeWorkImporter implements WorkImportPort {
       warningKeys: ['work.warning.quotedDraft', 'work.warning.contextNotEstimated',
         ...(preview.value.sourceKind === 'web-dom' ? ['capture.scopeNote', 'capture.exclusions'] : ['work.warning.userSuppliedOnly'])] })
   }
+  async listPresets(signal?: AbortSignal): Promise<Result<readonly PresetChoice[]>> {
+    if (this.runtime.history === undefined) return ok([])
+    const active = signal === undefined ? this.lifetime.signal : AbortSignal.any([this.lifetime.signal, signal])
+    try {
+      const listed = await this.runtime.history.listPresets(active)
+      // The Remote result is already a `Result`; a transport failure arrives as a
+      // thrown error, which is reported as "no choice" rather than as a broken
+      // dialog, because the import still works on the Host's default preset.
+      if (!listed.ok) return ok([])
+      return listed.value
+    } catch { return ok([]) }
+  }
   commit(request: WorkImportRequest, preview: WorkImportPreview): Promise<Result<WorkImportReceipt>> {
     const identity = JSON.stringify([request.archiveId, request.expectedFingerprint, request.workspaceId])
     const previousIdentity = this.identities.get(request.requestId)
@@ -141,7 +153,10 @@ class NativeWorkImporter implements WorkImportPort {
     // It also verifies retries instead of trusting this client receipt.
     progress.stage = 'client.rpc'
     const remote = await this.runtime.history.importHistory({ requestId: request.requestId, workspaceId: workspace.id,
-      snapshot: snapshot.value, acceptUnestimatedContext: true }, signal)
+      snapshot: snapshot.value, acceptUnestimatedContext: true,
+      // Absent means "the Host's default"; sending an undefined key would break
+      // the envelope's exact-key check on the other side.
+      ...(request.agentPreset === undefined ? {} : { agentPreset: request.agentPreset }) }, signal)
     if (!remote.ok) return signal.aborted ? errCode('WORK_IMPORT_CANCELED', 'history import RPC canceled')
       : importDiagnostic(errCode('WORK_HISTORY_REQUEST_FAILED', 'history import RPC failed; source retained'), progress.stage, faultOf(remote.error))
     const imported = remote.value
