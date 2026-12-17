@@ -527,6 +527,16 @@ interface ArchiveRepository {
 
 **回归测试（`tests/capture-preset.test.ts`）**：默认模式被预选中；已知 id 可切换、不在名单里的 id 被拒；名单读不到时仍进入 `ready` 且 `presetId` 为空、`presetError` 有值；信封携带合法 preset、缺省时键不存在、非法 id 与多余键被拒（snapshot 经真实 `buildWebImport` 生成，不用手写假数据）。
 
+**保存/恢复/清除核验宿主会话与分区归属（1.1.11）**
+
+市场审核要求「保存、恢复和清除都核验宿主会话与分区归属，旧宿主无法核验时也要拒绝」。实现：
+
+- **绑定本次 guest 归属**：新增 `POST /api/dsh-webchat-bridge-plus/session/bind`。客户端在 `dshDesktop.browser.acquire(identity)` 拿到 `{lease, partition}` 后立即登记；宿主检查分区格式（`dsh-sidebar-browser-<uuid>`）与租约格式（UUID），把这对值绑定到通过鉴权的宿主会话（0.3 按 `peer.id`，0.2 归为 legacy 会话），并在 peer 结束时删除绑定。
+- **宿主会话核验**：四条会话路由都显式声明 `auth: 'required'`。DSH 0.3 从 handler 第三参取已认证 peer：必须存在、`principal.kind === 'owner'`、`signal` 未中止，否则 401/403；DSH 0.2 handler 没有 peer，改用 `ctx.get('connection').requestRejection(req)`（返回拒绝码即拒绝，抛错按 403 处理）。两者都无法核验（旧宿主缺该方法、或 peer 字段不全）时返回 401，fail-closed。
+- **分区归属核验**：save / restore / clear 都要求请求体带 `lease` 且与 `partition` 一起等于当前宿主会话绑定的那对值；未 bind、改租约、改分区一律 403 `guest partition is not owned by this host session`。clear 之前不读请求体，现在同样校验后才删文件。save 仍要求 `origin: https://chat.deepseek.com` 与 `consent: true`，restore 仍要求 `consent: true`。
+- **客户端 fail-closed**：`bindGuestSession()` 失败时 `sessionBound = false`：恢复跳过，`mayPersist()` 返回 false，连接持久化（定时器、页面加载、unload beacon）全部停止；网页聊天本身仍可用，只是登录不再跨重启。请求携带 `lease` 的路径：bind、restore、save（含 unload beacon）、clear。
+- **回归测试**：`tests/guest-session.test.ts` 25 个（新增：无宿主会话凭证、非 owner/已结束/无 id 的 peer、跨宿主会话与未绑定/错租约/错分区、非法 bind、0.2 legacy 通过/拒绝/抛错/非法状态、全部路由仅 POST）；`tests/desktop-web-carrier.test.ts` 45 个（acquire 后先 bind 再 restore、restore/save/clear/beacon 均带 lease、bind 被拒时不做恢复/保存/读存储）。
+
 **勾选即时生效，取消即时清除（1.1.9）**
 
 1.1.8 的同意开关只在 5 秒定时保存时生效，读者点了勾选框还要等，取消后磁盘上的快照也还在。1.1.9 把两者都改成即时：

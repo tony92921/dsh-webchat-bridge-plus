@@ -11,8 +11,9 @@ import { expectErr, expectOk } from './helpers'
 const HOME = 'https://chat.deepseek.com/'
 const CHAT = 'https://chat.deepseek.com/a/chat'
 const SIGN_IN = 'https://chat.deepseek.com/sign_in'
-const PARTITION = 'dsh-sidebar-browser-test00000000'
-const BOOT = 'about:blank#lease-1'
+const PARTITION = 'dsh-sidebar-browser-0123456789abcdef'
+const LEASE = '11111111-1111-4111-8111-111111111111'
+const BOOT = `about:blank#${LEASE}`
 
 /** Page-side replies the guest element hands back, keyed by the reader it ran. */
 interface GuestReplies {
@@ -114,10 +115,11 @@ function json(value: unknown, status = 200): Response {
 }
 
 /** In-memory stand-in for the host session routes. */
-function fakeHost(options: { session?: boolean; storage?: [string, string][]; cookie?: string } = {}) {
+function fakeHost(options: { session?: boolean; storage?: [string, string][]; cookie?: string; rejectBind?: boolean } = {}) {
   const savedStorage = options.storage ?? [['synthetic-token', 'synthetic']]
   const savedCookie = options.cookie ?? 'synthetic=1'
   const calls = {
+    sessionBind: [] as Record<string, unknown>[],
     sessionRestore: [] as Record<string, unknown>[],
     sessionSave: [] as Record<string, unknown>[],
     sessionClear: [] as Record<string, unknown>[],
@@ -126,6 +128,11 @@ function fakeHost(options: { session?: boolean; storage?: [string, string][]; co
     const path = typeof input === 'string' ? input : String(input)
     const body = typeof init?.body === 'string' && init.body.length > 0 ? JSON.parse(init.body) as Record<string, unknown> : {}
     switch (path) {
+      case '/api/dsh-webchat-bridge-plus/session/bind':
+        calls.sessionBind.push(body)
+        return options.rejectBind === true
+          ? json({ ok: false, error: 'dsh-webchat-bridge-plus: host session cannot be verified' }, 403)
+          : json({ ok: true })
       case '/api/dsh-webchat-bridge-plus/session/restore':
         calls.sessionRestore.push(body)
         // The real host answers exactly like this: its process has no Electron
@@ -142,7 +149,7 @@ function fakeHost(options: { session?: boolean; storage?: [string, string][]; co
         calls.sessionClear.push(body)
         return json({ ok: true, cleared: true })
       case '/api/dsh-webchat-bridge-plus/session/save':
-        calls.sessionSave.push({ partition: body.partition, storage: body.storage, cookie: body.cookie, consent: body.consent, origin: body.origin })
+        calls.sessionSave.push({ partition: body.partition, lease: body.lease, storage: body.storage, cookie: body.cookie, consent: body.consent, origin: body.origin })
         return json({ ok: true, cookies: 0, storage: 0, cookie: false, error: '' })
       default: return json({ ok: false, error: 'missing route' }, 404)
     }
@@ -150,7 +157,7 @@ function fakeHost(options: { session?: boolean; storage?: [string, string][]; co
   return { calls, handler }
 }
 
-function fixture(options: { withBridge?: boolean; session?: boolean; storage?: [string, string][]; cookie?: string; consent?: boolean } = {}) {
+function fixture(options: { withBridge?: boolean; session?: boolean; storage?: [string, string][]; cookie?: string; consent?: boolean; rejectBind?: boolean } = {}) {
   // The saved-login store is the reader's standing consent. A fixture that talks
   // about session restore/save must opt in explicitly, exactly like a reader.
   const store = new Map<string, string>()
@@ -178,7 +185,7 @@ function fixture(options: { withBridge?: boolean; session?: boolean; storage?: [
   const bridge = {
     protocolVersion: 1,
     browser: {
-      acquire: vi.fn(async () => ({ lease: 'lease-1', partition: PARTITION })),
+      acquire: vi.fn(async () => ({ lease: LEASE, partition: PARTITION })),
       release: vi.fn(),
       onOpenRequested: vi.fn((_lease: string, listener: (url: string) => void) => {
         opener.listener = listener
@@ -187,9 +194,12 @@ function fixture(options: { withBridge?: boolean; session?: boolean; storage?: [
     },
   }
   if (options.withBridge !== false) vi.stubGlobal('dshDesktop', bridge)
-  const fake = fakeHost(options.session === true
-    ? { session: true, ...(options.storage === undefined ? {} : { storage: options.storage }), ...(options.cookie === undefined ? {} : { cookie: options.cookie }) }
-    : {})
+  const fake = fakeHost({
+    ...(options.session === true ? { session: true } : {}),
+    ...(options.storage === undefined ? {} : { storage: options.storage }),
+    ...(options.cookie === undefined ? {} : { cookie: options.cookie }),
+    ...(options.rejectBind === true ? { rejectBind: true } : {}),
+  })
   vi.stubGlobal('fetch', fake.handler)
   const carrier = createDesktopWebCarrier()
   const hostEl = new ElementStub()
@@ -244,7 +254,7 @@ describe('managed native-guest lifecycle', () => {
     const webview = webviewOf(doc)
     expect(webview.className).toBe('dshcb-webview')
     expect(webview.dataset.sidebarBrowserFrame).toBe('webview')
-    expect(webview.getAttribute('name')).toBe('lease-1')
+    expect(webview.getAttribute('name')).toBe(LEASE)
     expect(webview.getAttribute('partition')).toBe(PARTITION)
     expect(webview.getAttribute('src')).toBe(BOOT)
     const userAgent = webview.getAttribute('useragent')
@@ -757,7 +767,8 @@ describe('managed native-guest lifecycle', () => {
   it('restores and saves the guest session through the host', async () => {
     const { carrier, fake, host, doc } = fixture({ session: true, consent: true })
     const webview = await mountReady(carrier, host, doc, CHAT)
-    expect(fake.calls.sessionRestore).toContainEqual({ partition: PARTITION, consent: true })
+    expect(fake.calls.sessionBind).toContainEqual({ partition: PARTITION, lease: LEASE })
+    expect(fake.calls.sessionRestore).toContainEqual({ partition: PARTITION, lease: LEASE, consent: true })
     // The host reports `ok: false` (it cannot reach Electron); the storage it
     // ships is still the login, so it must have been written into the page and
     // followed by a reload that boots the page already signed in.
@@ -956,7 +967,9 @@ describe('managed native-guest lifecycle', () => {
   it('reads nothing and saves nothing until the reader consents', async () => {
     const { carrier, fake, host, doc } = fixture({ session: true })
     const webview = await mountReady(carrier, host, doc, CHAT)
-    // Default is "no consent": neither the restore call nor the storage reader.
+    // Default is "no consent": the guest binding exists, but neither the restore
+    // call nor any snapshot write or storage reader runs.
+    expect(fake.calls.sessionBind).toContainEqual({ partition: PARTITION, lease: LEASE })
     expect(fake.calls.sessionRestore).toHaveLength(0)
     expect(fake.calls.sessionSave).toHaveLength(0)
     const executed = webview.executeJavaScript.mock.calls.map(call => call[0])
@@ -980,6 +993,7 @@ describe('managed native-guest lifecycle', () => {
     const saved = fake.calls.sessionSave.at(-1)
     expect(saved?.consent).toBe(true)
     expect(saved?.origin).toBe('https://chat.deepseek.com')
+    expect(saved?.lease).toBe(LEASE)
     carrier.dispose()
   })
 
@@ -995,10 +1009,27 @@ describe('managed native-guest lifecycle', () => {
     await setImmediate()
     // The snapshot is removed on the spot, and the timer never writes again.
     expect(fake.calls.sessionClear).toHaveLength(1)
+    expect(fake.calls.sessionClear[0]).toMatchObject({ partition: PARTITION, lease: LEASE })
     const savesAfterUncheck = fake.calls.sessionSave.length
     await vi.advanceTimersByTimeAsync(31000)
     await setImmediate()
     expect(fake.calls.sessionSave.length).toBe(savesAfterUncheck)
+    carrier.dispose()
+  })
+
+  it('stays fail-closed when the host refuses the guest binding', async () => {
+    const { carrier, fake, host, doc } = fixture({ session: true, consent: true, rejectBind: true })
+    const webview = await mountReady(carrier, host, doc, CHAT)
+    // The host could not verify the bound guest: no restore, no snapshot read,
+    // no save — even though consent is on.
+    expect(fake.calls.sessionBind).toHaveLength(1)
+    expect(fake.calls.sessionRestore).toHaveLength(0)
+    expect(fake.calls.sessionSave).toHaveLength(0)
+    const executed = webview.executeJavaScript.mock.calls.map(call => call[0])
+    expect(executed.filter(code => code.includes('localStorage'))).toHaveLength(0)
+    await vi.advanceTimersByTimeAsync(31000)
+    expect(fake.calls.sessionSave).toHaveLength(0)
+    expect(fake.calls.sessionClear).toHaveLength(0)
     carrier.dispose()
   })
 
@@ -1007,7 +1038,7 @@ describe('managed native-guest lifecycle', () => {
     await mountReady(carrier, host, doc, CHAT)
     // Main forwards the URL through this channel; without a subscriber the
     // request is dropped and the click silently does nothing.
-    expect(bridge.browser.onOpenRequested).toHaveBeenCalledWith('lease-1', expect.any(Function))
+    expect(bridge.browser.onOpenRequested).toHaveBeenCalledWith(LEASE, expect.any(Function))
     opener.listener?.('https://theses.hal.science/tel-01234567')
     // `window.open` is deliberate: the desktop app's own window handler turns an
     // http/https open into a system-browser launch.

@@ -38,11 +38,14 @@ import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import { BROWSER_API, type SessionRestoreResponse, type SessionSaveResponse } from '../shared/browser-protocol'
-import { asString, loopbackGuard, readJson, writeJson, type WebServerRoute } from './http-util'
+import { asString, loopbackGuard, readJson, verifyHostSession, writeJson, type WebServerRoute } from './http-util'
 import { isOfficialCookieDomain, OFFICIAL_ORIGIN } from '../shared/browser-protocol'
 
 /** A partition name the shell issues for a browser guest, and nothing else. */
 export const GUEST_PARTITION = /^dsh-sidebar-browser-[0-9a-f-]{8,}$/
+
+/** The opaque lease the shell's browser bridge mints alongside a guest partition. */
+export const GUEST_LEASE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 /** One cookie as it leaves Electron or the snapshot file. */
 export interface StoredCookie {
@@ -424,23 +427,78 @@ export async function electronApi(): Promise<ElectronLike> {
   throw new Error(failures.join(' | '))
 }
 
-/** Register the session restore/save routes on the Host web server. */
+/** Answer a request whose DSH host session could not be verified. */
+function refuseHostSession(res: Parameters<WebServerRoute['handler']>[1], status: number): void {
+  writeJson(res, status, { ok: false, error: 'dsh-webchat-bridge-plus: host session cannot be verified' })
+}
+
+/** Register the session bind/restore/save/clear routes on the Host web server. */
 export function applyGuestSessionHost(ctx: Context): void {
   const webServer = ctx.get('webServer')
   if (webServer === undefined || typeof webServer.register !== 'function') return
+  // The shell mints a fresh partition + lease for this host session's guest.
+  // The authenticated client announces that pair once; every snapshot operation
+  // must then prove it belongs to the same host session and that bound guest.
+  // The binding stays in memory for this host run and is never persisted.
+  const bindings = new Map<string, { lease: string; partition: string }>()
+  const connection = ctx.get('connection')
+  const guestOwned = (key: string, partition: string, lease: string): boolean => {
+    const bound = bindings.get(key)
+    return bound !== undefined && bound.partition === partition && bound.lease === lease
+  }
   const routes: WebServerRoute[] = [
     {
       kind: 'exact',
-      path: BROWSER_API.sessionRestore,
-      handler: async (req, res) => {
+      path: BROWSER_API.sessionBind,
+      auth: 'required',
+      handler: async (req, res, peer) => {
         if (req.method !== 'POST') { res.writeHead(405, { allow: 'POST' }); res.end(); return }
         if (!loopbackGuard(req, res)) return
+        const host = verifyHostSession(connection, req, peer)
+        if (!host.ok) { refuseHostSession(res, host.status); return }
+        const body: Record<string, unknown> = await readJson(req).catch(() => ({}))
+        const partition = asString(body.partition) ?? ''
+        if (!GUEST_PARTITION.test(partition)) {
+          writeJson(res, 400, { ok: false, error: 'dsh-webchat-bridge-plus: not a browser-guest partition' })
+          return
+        }
+        const lease = asString(body.lease) ?? ''
+        if (!GUEST_LEASE.test(lease)) {
+          writeJson(res, 400, { ok: false, error: 'dsh-webchat-bridge-plus: not a browser-guest lease' })
+          return
+        }
+        const previous = bindings.get(host.key)
+        bindings.set(host.key, { lease, partition })
+        if (previous === undefined && host.peer?.signal?.addEventListener !== undefined) {
+          host.peer.signal.addEventListener('abort', () => { bindings.delete(host.key) }, { once: true })
+        }
+        writeJson(res, 200, { ok: true })
+      },
+    },
+    {
+      kind: 'exact',
+      path: BROWSER_API.sessionRestore,
+      auth: 'required',
+      handler: async (req, res, peer) => {
+        if (req.method !== 'POST') { res.writeHead(405, { allow: 'POST' }); res.end(); return }
+        if (!loopbackGuard(req, res)) return
+        const host = verifyHostSession(connection, req, peer)
+        if (!host.ok) { refuseHostSession(res, host.status); return }
         const body: Record<string, unknown> = await readJson(req).catch(() => ({}))
         const partition = asString(body.partition) ?? ''
         // Validate before anything else: this half must never touch a session the
         // shell did not hand out for a browser guest.
         if (!GUEST_PARTITION.test(partition)) {
           writeJson(res, 400, { ok: false, error: 'dsh-webchat-bridge-plus: not a browser-guest partition' })
+          return
+        }
+        const lease = asString(body.lease) ?? ''
+        if (!GUEST_LEASE.test(lease)) {
+          writeJson(res, 400, { ok: false, error: 'dsh-webchat-bridge-plus: not a browser-guest lease' })
+          return
+        }
+        if (!guestOwned(host.key, partition, lease)) {
+          writeJson(res, 403, { ok: false, error: 'dsh-webchat-bridge-plus: guest partition is not owned by this host session' })
           return
         }
         // No login snapshot is handed back without the reader's explicit consent.
@@ -484,9 +542,27 @@ export function applyGuestSessionHost(ctx: Context): void {
     {
       kind: 'exact',
       path: BROWSER_API.sessionClear,
-      handler: async (req, res) => {
+      auth: 'required',
+      handler: async (req, res, peer) => {
         if (req.method !== 'POST') { res.writeHead(405, { allow: 'POST' }); res.end(); return }
         if (!loopbackGuard(req, res)) return
+        const host = verifyHostSession(connection, req, peer)
+        if (!host.ok) { refuseHostSession(res, host.status); return }
+        const body: Record<string, unknown> = await readJson(req).catch(() => ({}))
+        const partition = asString(body.partition) ?? ''
+        if (!GUEST_PARTITION.test(partition)) {
+          writeJson(res, 400, { ok: false, error: 'dsh-webchat-bridge-plus: not a browser-guest partition' })
+          return
+        }
+        const lease = asString(body.lease) ?? ''
+        if (!GUEST_LEASE.test(lease)) {
+          writeJson(res, 400, { ok: false, error: 'dsh-webchat-bridge-plus: not a browser-guest lease' })
+          return
+        }
+        if (!guestOwned(host.key, partition, lease)) {
+          writeJson(res, 403, { ok: false, error: 'dsh-webchat-bridge-plus: guest partition is not owned by this host session' })
+          return
+        }
         // Unchecking "save login state" must take effect now, not on the next
         // launch: both the live snapshot and its backup go away before the
         // reader leaves the panel. Deleting a missing file is not an error.
@@ -499,13 +575,25 @@ export function applyGuestSessionHost(ctx: Context): void {
     {
       kind: 'exact',
       path: BROWSER_API.sessionSave,
-      handler: async (req, res) => {
+      auth: 'required',
+      handler: async (req, res, peer) => {
         if (req.method !== 'POST') { res.writeHead(405, { allow: 'POST' }); res.end(); return }
         if (!loopbackGuard(req, res)) return
+        const host = verifyHostSession(connection, req, peer)
+        if (!host.ok) { refuseHostSession(res, host.status); return }
         const body: Record<string, unknown> = await readJson(req).catch(() => ({}))
         const partition = asString(body.partition) ?? ''
         if (!GUEST_PARTITION.test(partition)) {
           writeJson(res, 400, { ok: false, error: 'dsh-webchat-bridge-plus: not a browser-guest partition' })
+          return
+        }
+        const lease = asString(body.lease) ?? ''
+        if (!GUEST_LEASE.test(lease)) {
+          writeJson(res, 400, { ok: false, error: 'dsh-webchat-bridge-plus: not a browser-guest lease' })
+          return
+        }
+        if (!guestOwned(host.key, partition, lease)) {
+          writeJson(res, 403, { ok: false, error: 'dsh-webchat-bridge-plus: guest partition is not owned by this host session' })
           return
         }
         // Persisting a login needs the reader's explicit consent. Without it the
@@ -552,6 +640,9 @@ export function applyGuestSessionHost(ctx: Context): void {
   ]
   ctx.effect(() => {
     const disposers = routes.map(route => webServer.register(route))
-    return () => { for (const dispose of disposers) dispose() }
+    return () => {
+      for (const dispose of disposers) dispose()
+      bindings.clear()
+    }
   }, 'dsh-webchat-bridge-plus: guest session routes')
 }

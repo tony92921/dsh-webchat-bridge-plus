@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.1.11 - save, restore and clear verify the host session and guest partition ownership (2026-12-17)
+
+- The market review asked that save, restore and clear all verify the host session and partition ownership, and that old hosts which cannot verify must also be refused.
+  - **Guest binding**: after `dshDesktop.browser.acquire` returns `{lease, partition}`, the client registers the pair through the new `POST /api/dsh-webchat-bridge-plus/session/bind` route. The host validates both formats (partition `dsh-sidebar-browser-<uuid>`, lease UUID), stores the binding against the authenticated host session, and drops it when the peer ends.
+  - **Host session check**: every session route now declares `auth: 'required'` and requires an authenticated owner host session — the DSH 0.3 `peer` argument (live, `principal.kind === 'owner'`) or, on 0.2.x, a successful `connection.requestRejection(req)`. If neither can verify the request, it is refused with 401 (fail-closed). Old hosts without either check lose login persistence; web chat keeps working.
+  - **Partition ownership check**: save, restore and clear must carry the `lease` bound to the current host session and the same `partition`; missing binding, a different lease, or a different partition is refused with 403 before any read/write/delete. Clear now reads the body and enforces the same check.
+  - **Client fail-closed**: when binding is refused, the guest skips restore and `mayPersist()` refuses all snapshot writes (timer, page load, unload beacon). Restore/save/clear/beacon requests now include `lease`.
+- Tests: 465 across 29 files (guest-session 25, carrier 45), covering unauthenticated/non-owner/ended peers, legacy 0.2 admission, cross-session and wrong-lease/wrong-partition refusals, invalid bind values, and the fail-closed client path.
+
 ## 1.1.10 - docs match the bounded, consent-gated login snapshot (2026-12-15)
 
 - The READMEs still described the pre-1.1.8 behaviour (login saved automatically, HttpOnly "unreadable"), while the code now saves nothing until **保存登录状态 / Save login** is ticked and strips HttpOnly cookies in capture, read-back and restore. Both READMEs now say the login is off by default, the checkbox sits next to Reload / retry and applies at once, and the snapshot is bounded to chat.deepseek.com. No code change beyond the version bump.

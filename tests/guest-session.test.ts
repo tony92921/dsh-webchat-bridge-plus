@@ -19,16 +19,21 @@ import {
   restoreCookies, setElectronLoader, setSessionFile,
   writeSnapshot, type ElectronLike, type SessionSnapshot, type StoredCookie,
 } from '../src/host/guest-session'
-import type { WebServerRoute } from '../src/host/http-util'
+import type { HostSessionPeer, WebServerRoute } from '../src/host/http-util'
 import { BROWSER_API } from '../src/shared/browser-protocol'
 
-/** A partition exactly as the shell mints it. */
+/** A partition and lease exactly as the shell mints them. */
 const PARTITION = 'dsh-sidebar-browser-0123456789abcdef'
+const LEASE = '12345678-1234-4123-8123-123456789abc'
 const ORIGIN = 'https://chat.deepseek.com'
+/** The authenticated owner host session a DSH 0.3 web route receives. */
+const OWNER: HostSessionPeer = { id: 'host-session-1', principal: { kind: 'owner' }, signal: { aborted: false } }
+/** A guest reservation announcement. */
+const BIND = { partition: PARTITION, lease: LEASE }
 /** A restore request carrying the reader's explicit consent. */
-const RESTORE = { partition: PARTITION, consent: true }
+const RESTORE = { partition: PARTITION, lease: LEASE, consent: true }
 /** A save request carrying consent and the official document origin. */
-const SAVE = { partition: PARTITION, consent: true, origin: ORIGIN }
+const SAVE = { partition: PARTITION, lease: LEASE, consent: true, origin: ORIGIN }
 const TOKEN: [string, string] = ['userToken', '{"value":"synthetic-login","__version":"0"}']
 const SIGNED_OUT: [string, string] = ['userToken', '{"value":null,"__version":"0"}']
 
@@ -66,7 +71,7 @@ function response(): { res: ServerResponse; status: () => number; body: () => Re
 }
 
 /** Collect the routes the plugin registers on the Host web server. */
-function routesOf(): Map<string, WebServerRoute> {
+function routesOf(connection?: unknown): Map<string, WebServerRoute> {
   const routes = new Map<string, WebServerRoute>()
   const webServer = {
     register(route: WebServerRoute): () => void {
@@ -75,19 +80,34 @@ function routesOf(): Map<string, WebServerRoute> {
     },
   }
   const ctx = {
-    get: (name: string) => (name === 'webServer' ? webServer : undefined),
+    get: (name: string) => (name === 'webServer' ? webServer : name === 'connection' ? connection : undefined),
     effect: (install: () => () => void) => { install() },
   } as unknown as Context
   applyGuestSessionHost(ctx)
   return routes
 }
 
-async function call(route: WebServerRoute, method: string, body: unknown, address?: string): Promise<{
+/** Bind the guest reservation to the host session as the client does on acquire. */
+async function boundRoutes(connection?: unknown, peer: HostSessionPeer | null = OWNER): Promise<Map<string, WebServerRoute>> {
+  const routes = routesOf(connection)
+  const result = await call(routes.get(BROWSER_API.sessionBind)!, 'POST', BIND, '127.0.0.1', peer)
+  expect(result.status).toBe(200)
+  expect(result.body.ok).toBe(true)
+  return routes
+}
+
+async function call(
+  route: WebServerRoute,
+  method: string,
+  body: unknown,
+  address = '127.0.0.1',
+  peer: HostSessionPeer | null = OWNER,
+): Promise<{
   status: number
   body: Record<string, unknown>
 }> {
   const res = response()
-  await route.handler(request(method, body, address), res.res)
+  await route.handler(request(method, body, address), res.res, peer ?? undefined)
   return { status: res.status(), body: res.body() }
 }
 
@@ -137,8 +157,9 @@ describe('guest session routes', () => {
   })
 
   it('ships the saved storage even though the cookie half cannot run', async () => {
+    const routes = await boundRoutes()
     writeSnapshot(snapshotPath(), savedLogin())
-    const result = await call(routesOf().get(BROWSER_API.sessionRestore)!, 'POST', RESTORE)
+    const result = await call(routes.get(BROWSER_API.sessionRestore)!, 'POST', RESTORE)
     // This is the shape a live run produces, and the payload is the login: a
     // client that treats `ok: false` as "nothing to restore" starts signed out
     // on every launch.
@@ -163,14 +184,15 @@ describe('guest session routes', () => {
     expect((await call(routes.get(BROWSER_API.sessionSave)!, 'POST', RESTORE, '10.0.0.7')).status).toBe(403)
   })
 
-  it('answers only POST on both routes', async () => {
+  it('answers only POST on every session route', async () => {
     const routes = routesOf()
-    expect((await call(routes.get(BROWSER_API.sessionRestore)!, 'GET', {})).status).toBe(405)
-    expect((await call(routes.get(BROWSER_API.sessionSave)!, 'GET', {})).status).toBe(405)
+    const paths = [BROWSER_API.sessionBind, BROWSER_API.sessionRestore, BROWSER_API.sessionSave, BROWSER_API.sessionClear]
+    const statuses = await Promise.all(paths.map(path => call(routes.get(path)!, 'GET', {}).then(result => result.status)))
+    expect(statuses).toEqual([405, 405, 405, 405])
   })
 
   it('keeps the previous storage when a save carries none', async () => {
-    const routes = routesOf()
+    const routes = await boundRoutes()
     writeSnapshot(snapshotPath(), savedLogin())
     // The unload beacon has no state of its own: it must not erase the login.
     await call(routes.get(BROWSER_API.sessionSave)!, 'POST', SAVE)
@@ -179,7 +201,7 @@ describe('guest session routes', () => {
   })
 
   it('keeps one previous generation and restores from it when the live file is empty', async () => {
-    const routes = routesOf()
+    const routes = await boundRoutes()
     writeSnapshot(snapshotPath(), savedLogin())
     // A page that reports no storage at all replaces the live file…
     await call(routes.get(BROWSER_API.sessionSave)!, 'POST', { ...SAVE, storage: [], cookie: '' })
@@ -193,7 +215,7 @@ describe('guest session routes', () => {
   })
 
   it('does not rotate the backup for identical saves', async () => {
-    const routes = routesOf()
+    const routes = await boundRoutes()
     writeSnapshot(snapshotPath(), savedLogin())
     await call(routes.get(BROWSER_API.sessionSave)!, 'POST', { ...SAVE, storage: [SIGNED_OUT], cookie: '' })
     const rotated = readFileSync(backupFile(snapshotPath()), 'utf8')
@@ -217,7 +239,8 @@ describe('guest session routes', () => {
       session: { fromPartition: () => ({ cookies: { get: async () => [], set } }) },
     }
     setElectronLoader(async () => electron)
-    const result = await call(routesOf().get(BROWSER_API.sessionRestore)!, 'POST', RESTORE)
+    const routes = await boundRoutes()
+    const result = await call(routes.get(BROWSER_API.sessionRestore)!, 'POST', RESTORE)
     expect(result.body.ok).toBe(true)
     expect(result.body.cookies).toBe(1)
     expect(set).toHaveBeenCalledTimes(1)
@@ -225,25 +248,26 @@ describe('guest session routes', () => {
   })
 
   it('refuses to hand back a saved login without explicit consent', async () => {
+    const routes = await boundRoutes()
     writeSnapshot(snapshotPath(), savedLogin())
-    const result = await call(routesOf().get(BROWSER_API.sessionRestore)!, 'POST', { partition: PARTITION })
+    const result = await call(routes.get(BROWSER_API.sessionRestore)!, 'POST', { partition: PARTITION, lease: LEASE })
     expect(result.body.storage).toEqual([])
     expect(result.body.cookie).toBe('')
     expect(String(result.body.error)).toContain('login consent required')
   })
 
   it('refuses to record a login without explicit consent', async () => {
-    const routes = routesOf()
+    const routes = await boundRoutes()
     writeSnapshot(snapshotPath(), savedLogin())
-    const result = await call(routes.get(BROWSER_API.sessionSave)!, 'POST', { partition: PARTITION, origin: ORIGIN, storage: [['userToken', 'changed']], cookie: 'x=1' })
+    const result = await call(routes.get(BROWSER_API.sessionSave)!, 'POST', { partition: PARTITION, lease: LEASE, origin: ORIGIN, storage: [['userToken', 'changed']], cookie: 'x=1' })
     expect(result.body.ok).toBe(false)
     expect(readSnapshot(snapshotPath())?.storage).toEqual([TOKEN])
   })
 
   it('refuses a save from a non-official document origin', async () => {
-    const routes = routesOf()
+    const routes = await boundRoutes()
     writeSnapshot(snapshotPath(), savedLogin())
-    const result = await call(routes.get(BROWSER_API.sessionSave)!, 'POST', { partition: PARTITION, consent: true, origin: 'https://evil.example', storage: [['userToken', 'changed']], cookie: 'x=1' })
+    const result = await call(routes.get(BROWSER_API.sessionSave)!, 'POST', { partition: PARTITION, lease: LEASE, consent: true, origin: 'https://evil.example', storage: [['userToken', 'changed']], cookie: 'x=1' })
     expect(result.status).toBe(400)
     expect(readSnapshot(snapshotPath())?.storage).toEqual([TOKEN])
   })
@@ -279,21 +303,22 @@ describe('guest session routes', () => {
     expect(set).toHaveBeenCalledWith(expect.objectContaining({ name: 'c', domain: 'chat.deepseek.com' }))
   })
   it('clears both the snapshot and its backup on request', async () => {
-    const routes = routesOf()
+    const routes = await boundRoutes()
     writeSnapshot(snapshotPath(), savedLogin())
     // A second different save creates the one-generation backup.
     await call(routes.get(BROWSER_API.sessionSave)!, 'POST', { ...SAVE, storage: [['userToken', '{"value":"newer"}']], cookie: 'smidV2=newer' })
     expect(readSnapshot(snapshotPath())).not.toBeNull()
     expect(readSnapshot(backupFile(snapshotPath()))).not.toBeNull()
 
-    const cleared = await call(routes.get(BROWSER_API.sessionClear)!, 'POST', { partition: PARTITION })
+    const cleared = await call(routes.get(BROWSER_API.sessionClear)!, 'POST', { partition: PARTITION, lease: LEASE })
     expect(cleared.body.ok).toBe(true)
     expect(readSnapshot(snapshotPath())).toBeNull()
     expect(readSnapshot(backupFile(snapshotPath()))).toBeNull()
   })
 
   it('clears an empty directory without error', async () => {
-    const result = await call(routesOf().get(BROWSER_API.sessionClear)!, 'POST', {})
+    const routes = await boundRoutes()
+    const result = await call(routes.get(BROWSER_API.sessionClear)!, 'POST', { partition: PARTITION, lease: LEASE })
     expect(result.status).toBe(200)
     expect(result.body.ok).toBe(true)
   })
@@ -301,6 +326,108 @@ describe('guest session routes', () => {
   it('answers only POST and never a remote caller on the clear route', async () => {
     const route = routesOf().get(BROWSER_API.sessionClear)!
     expect((await call(route, 'GET', {})).status).toBe(405)
-    expect((await call(route, 'POST', {}, '10.0.0.7')).status).toBe(403)
+    expect((await call(route, 'POST', { partition: PARTITION, lease: LEASE }, '10.0.0.7')).status).toBe(403)
+  })
+
+  // ---- host-session and guest-ownership verification ----
+
+  it('refuses every session route when no host session can vouch for the request', async () => {
+    const routes = routesOf()
+    const cases: [string, unknown][] = [
+      [BROWSER_API.sessionBind, BIND],
+      [BROWSER_API.sessionRestore, RESTORE],
+      [BROWSER_API.sessionSave, SAVE],
+      [BROWSER_API.sessionClear, { partition: PARTITION, lease: LEASE }],
+    ]
+    const results = await Promise.all(cases.map(([path, body]) =>
+      call(routes.get(path)!, 'POST', body, '127.0.0.1', null).then(result => [path, result] as const)))
+    for (const [path, result] of results) {
+      expect(result.status, path).toBe(401)
+      expect(String(result.body.error), path).toContain('host session cannot be verified')
+    }
+  })
+
+  it('refuses a peer that is not the owner, has ended, or carries no identity', async () => {
+    const routes = routesOf()
+    const bind = routes.get(BROWSER_API.sessionBind)!
+    const notOwner: HostSessionPeer = { id: 'peer-2', principal: { kind: 'device' }, signal: { aborted: false } }
+    expect((await call(bind, 'POST', BIND, '127.0.0.1', notOwner)).status).toBe(403)
+    const ended: HostSessionPeer = { id: 'peer-3', principal: { kind: 'owner' }, signal: { aborted: true } }
+    expect((await call(bind, 'POST', BIND, '127.0.0.1', ended)).status).toBe(401)
+    const noId: HostSessionPeer = { principal: { kind: 'owner' }, signal: { aborted: false } }
+    expect((await call(bind, 'POST', BIND, '127.0.0.1', noId)).status).toBe(401)
+  })
+
+  it('refuses snapshot operations for a guest not bound to this host session', async () => {
+    const routes = await boundRoutes()
+    writeSnapshot(snapshotPath(), savedLogin())
+    // A different host session cannot use the binding announced by the owner.
+    const other: HostSessionPeer = { id: 'host-session-2', principal: { kind: 'owner' }, signal: { aborted: false } }
+    const otherCases: [string, unknown][] = [
+      [BROWSER_API.sessionRestore, RESTORE],
+      [BROWSER_API.sessionSave, SAVE],
+      [BROWSER_API.sessionClear, { partition: PARTITION, lease: LEASE }],
+    ]
+    const otherResults = await Promise.all(otherCases.map(([path, body]) =>
+      call(routes.get(path)!, 'POST', body, '127.0.0.1', other).then(result => [path, result] as const)))
+    for (const [path, result] of otherResults) {
+      expect(result.status, path).toBe(403)
+      expect(String(result.body.error), path).toContain('not owned by this host session')
+    }
+    // A valid-looking lease still needs the binding first.
+    const fresh = routesOf()
+    const freshCases: [string, unknown][] = [
+      [BROWSER_API.sessionRestore, RESTORE],
+      [BROWSER_API.sessionSave, SAVE],
+      [BROWSER_API.sessionClear, { partition: PARTITION, lease: LEASE }],
+    ]
+    const freshResults = await Promise.all(freshCases.map(([path, body]) =>
+      call(fresh.get(path)!, 'POST', body).then(result => [path, result.status] as const)))
+    for (const [path, status] of freshResults) expect(status, path).toBe(403)
+    // After binding, another lease for the same partition is refused.
+    const wrongLease = { ...SAVE, lease: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' }
+    expect((await call(routes.get(BROWSER_API.sessionSave)!, 'POST', wrongLease)).status).toBe(403)
+    // And the binding is for one partition, not the pattern.
+    const wrongPartition = { ...SAVE, partition: 'dsh-sidebar-browser-ffffffffffffffff' }
+    expect((await call(routes.get(BROWSER_API.sessionSave)!, 'POST', wrongPartition)).status).toBe(403)
+    // The bound owner's own request still goes through.
+    expect((await call(routes.get(BROWSER_API.sessionSave)!, 'POST', SAVE)).status).toBe(200)
+  })
+
+  it('rejects a bind for a partition or lease the shell could not have issued', async () => {
+    const routes = routesOf()
+    const bind = routes.get(BROWSER_API.sessionBind)!
+    expect((await call(bind, 'POST', { partition: 'persist:mine', lease: LEASE })).status).toBe(400)
+    expect((await call(bind, 'POST', { partition: PARTITION, lease: 'lease-1' })).status).toBe(400)
+    expect((await call(bind, 'POST', { partition: PARTITION, lease: 'not-a-uuid' })).status).toBe(400)
+    expect((await call(bind, 'POST', { partition: PARTITION })).status).toBe(400)
+  })
+
+  it('supports the legacy DSH 0.2 host admission check', async () => {
+    let rejection: number | undefined
+    const connection = { requestRejection: vi.fn(() => rejection) }
+    const routes = await boundRoutes(connection, null)
+    writeSnapshot(snapshotPath(), savedLogin())
+    const saved = await call(routes.get(BROWSER_API.sessionSave)!, 'POST', SAVE, '127.0.0.1', null)
+    expect(saved.status).toBe(200)
+    expect(saved.body.ok).toBe(true)
+    expect(readSnapshot(snapshotPath())?.storage).toEqual([TOKEN])
+    expect(connection.requestRejection).toHaveBeenCalled()
+
+    rejection = 401
+    const refused = await call(routes.get(BROWSER_API.sessionSave)!, 'POST', SAVE, '127.0.0.1', null)
+    expect(refused.status).toBe(401)
+    rejection = 503
+    expect((await call(routes.get(BROWSER_API.sessionRestore)!, 'POST', RESTORE, '127.0.0.1', null)).status).toBe(503)
+  })
+
+  it('refuses old hosts whose admission check is missing, fails, or answers nonsense', async () => {
+    const bind = routesOf().get(BROWSER_API.sessionBind)!
+    const missing = await call(bind, 'POST', BIND, '127.0.0.1', null)
+    expect(missing.status).toBe(401)
+    const throwing = { requestRejection: () => { throw new Error('boom') } }
+    expect((await call(routesOf(throwing).get(BROWSER_API.sessionBind)!, 'POST', BIND, '127.0.0.1', null)).status).toBe(403)
+    const nonsense = { requestRejection: () => 200 }
+    expect((await call(routesOf(nonsense).get(BROWSER_API.sessionBind)!, 'POST', BIND, '127.0.0.1', null)).status).toBe(403)
   })
 })

@@ -1,6 +1,6 @@
 {
   "name": "dsh-webchat-bridge-plus",
-  "version": "1.1.10",
+  "version": "1.1.11",
   "description": "DSH 桌面聊天区插件：官方网页聊天、历史采集、直接导入原生工作会话上下文",
   "license": "MIT",
   "type": "module",

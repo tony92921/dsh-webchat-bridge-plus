@@ -30,6 +30,7 @@ export function isOfficialCookieDomain(domain: string): boolean {
 
 /** Route paths registered by the host half and called by the client half. */
 export const BROWSER_API = {
+  sessionBind: '/api/dsh-webchat-bridge-plus/session/bind',
   sessionRestore: '/api/dsh-webchat-bridge-plus/session/restore',
   sessionSave: '/api/dsh-webchat-bridge-plus/session/save',
   sessionClear: '/api/dsh-webchat-bridge-plus/session/clear',
@@ -50,8 +51,23 @@ export function acceptedUrl(value: string): string | undefined {
   } catch { return undefined }
 }
 
+/** Announce the guest the shell's browser bridge just issued to this host session. */
+export interface SessionBindRequest {
+  partition: string
+  /** Opaque lease minted with the partition; identifies this host session's guest. */
+  lease: string
+}
+
+/** Answer from the bind route. */
+export interface SessionBindResponse {
+  ok: boolean
+  error?: string
+}
+
 export interface SessionRestoreRequest {
   partition: string
+  /** The guest lease issued with this partition for the current host session. */
+  lease: string
   /** Explicit reader consent to hand back saved login data. */
   consent?: boolean
 }
@@ -74,12 +90,20 @@ export interface SessionRestoreResponse {
 
 export interface SessionSaveRequest {
   partition: string
+  /** The guest lease issued with this partition for the current host session. */
+  lease: string
   /** Origin of the document that is handing over its storage. */
   origin?: string
   storage?: [string, string][]
   cookie?: string
   /** Explicit reader consent to persist login data. */
   consent?: boolean
+}
+
+/** Request to forget the saved login for one bound guest. */
+export interface SessionClearRequest {
+  partition: string
+  lease: string
 }
 
 export interface SessionSaveResponse {

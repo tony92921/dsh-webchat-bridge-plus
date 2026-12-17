@@ -333,6 +333,10 @@ class NativeGuestImpl implements NativeGuest {
   /** The saved login waiting for (or being written into) the live document. */
   /** The most recent snapshot write, awaited before clearing saved login data. */
   private saving: Promise<void> = Promise.resolve()
+  /** A clear requested before the guest had a lease to present; retried once it does. */
+  private clearPending = false
+  /** Whether this host session accepted the guest's lease+partition binding. */
+  private sessionBound = false
   private pendingRestore: GuestState | undefined
   private restoreState: RestoreState = 'none'
   /** Transient write-back failures seen so far; bounds a retry loop. */
@@ -421,7 +425,12 @@ class NativeGuestImpl implements NativeGuest {
           throw new Error('the desktop browser bridge returned no reservation')
         }
         if (this.disposed) return
-        const restored = await this.restoreGuestSession(reservation.partition)
+        // Bind the reservation to this authenticated host session first; every
+        // snapshot route verifies the same host session and lease/partition pair.
+        const bound = await this.bindGuestSession(reservation.partition, reservation.lease)
+        this.sessionBound = bound
+        if (this.disposed) return
+        const restored = bound ? await this.restoreGuestSession(reservation.partition, reservation.lease) : null
         // While the saved login has not been put back, nothing on the page may
         // be recorded: the freshly loaded page is signed out by definition, and
         // saving it would erase the very snapshot this run is about to restore.
@@ -475,7 +484,7 @@ class NativeGuestImpl implements NativeGuest {
           try {
             if (this.state.loginConsent === true) {
               navigator.sendBeacon?.(BROWSER_API.sessionSave, JSON.stringify({
-                partition: reservation.partition, origin: OFFICIAL_ORIGIN, consent: true,
+                partition: reservation.partition, lease: reservation.lease, origin: OFFICIAL_ORIGIN, consent: true,
               }))
             }
           } catch { /* going away */ }
@@ -496,6 +505,7 @@ class NativeGuestImpl implements NativeGuest {
           timer: setInterval(() => { void this.saveGuestSession(true) }, SAVE_INTERVAL_MS),
         }
         this.failureDetail = ''
+        if (this.clearPending) void this.clearSavedSession()
       } catch (error) {
         this.failureDetail = messageOf(error)
         this.settleAttach(false)
@@ -649,6 +659,28 @@ class NativeGuestImpl implements NativeGuest {
   }
 
   /**
+   * Announce the shell-issued guest reservation to the host session.
+   *
+   * The route also checks the authenticated host session itself; a false answer
+   * means login persistence cannot be verified on this host and is left off.
+   * @param partition - the guest partition the shell issued.
+   * @param lease - the lease minted with that partition.
+   * @returns whether the host accepted the binding.
+   */
+  private async bindGuestSession(partition: string, lease: string): Promise<boolean> {
+    try {
+      const response = await fetch(BROWSER_API.sessionBind, {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ partition, lease }),
+        signal: AbortSignal.timeout(SESSION_TIMEOUT_MS),
+      })
+      if (!response.ok) return false
+      const payload: unknown = await response.json()
+      return payload !== null && typeof payload === 'object' && (payload as Record<string, unknown>).ok === true
+    } catch { return false }
+  }
+
+  /**
    * Ask the host for the saved session of this partition.
    *
    * `ok` describes the cookie half only, and the host can never restore cookies:
@@ -658,14 +690,15 @@ class NativeGuestImpl implements NativeGuest {
    * the payload is used whenever it carries anything — gating it on `ok` is what
    * made every restart start signed out.
    * @param partition - the guest partition the shell issued.
+   * @param lease - the lease the host session bound to that partition.
    * @returns the saved state, or null when there is nothing to put back.
    */
-  private async restoreGuestSession(partition: string): Promise<GuestState | null> {
+  private async restoreGuestSession(partition: string, lease: string): Promise<GuestState | null> {
     try {
       if (this.state.loginConsent !== true) return null
       const response = await fetch(BROWSER_API.sessionRestore, {
         method: 'POST', headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ partition, consent: true }),
+        body: JSON.stringify({ partition, lease, consent: true }),
         signal: AbortSignal.timeout(SESSION_TIMEOUT_MS),
       })
       const payload: unknown = await response.json()
@@ -773,6 +806,8 @@ class NativeGuestImpl implements NativeGuest {
     // Without the reader's explicit consent the guest never opens the storage
     // reader at all, so no login data is ever handed to the host.
     if (this.state.loginConsent !== true) return false
+    // A host that could not verify the bound guest gets no snapshots at all.
+    if (!this.sessionBound) return false
     if (this.restoreState === 'pending' || this.restoreState === 'restoring' || this.restoreState === 'failed') return false
     try { return !isSignIn(guest.element.getURL()) } catch { return false }
   }
@@ -793,8 +828,8 @@ class NativeGuestImpl implements NativeGuest {
   private async writeGuestSession(withState: boolean, target?: GuestRecord): Promise<void> {
     const guest = target ?? this.guest
     if (guest === undefined || !this.mayPersist(guest)) return
-    const body: { partition: string; origin: string; consent: boolean; storage?: [string, string][]; cookie?: string } = {
-      partition: guest.partition, origin: OFFICIAL_ORIGIN, consent: this.state.loginConsent === true,
+    const body: { partition: string; lease: string; origin: string; consent: boolean; storage?: [string, string][]; cookie?: string } = {
+      partition: guest.partition, lease: guest.lease, origin: OFFICIAL_ORIGIN, consent: this.state.loginConsent === true,
     }
     if (withState) {
       try {
@@ -1029,13 +1064,19 @@ class NativeGuestImpl implements NativeGuest {
    * the reader just asked to remove.
    */
   private async clearSavedSession(): Promise<void> {
+    if (this.guest === undefined) { this.clearPending = true; return }
     await this.saving.catch(() => undefined)
+    const guest = this.guest
+    if (guest === undefined) { this.clearPending = true; return }
     try {
-      await fetch(BROWSER_API.sessionClear, {
+      const response = await fetch(BROWSER_API.sessionClear, {
         method: 'POST', headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ partition: this.guest?.partition ?? '' }),
+        body: JSON.stringify({ partition: guest.partition, lease: guest.lease }),
         signal: AbortSignal.timeout(SESSION_TIMEOUT_MS),
       })
+      const payload: unknown = await response.json().catch(() => null)
+      this.clearPending = !(response.ok && payload !== null && typeof payload === 'object'
+        && (payload as Record<string, unknown>).ok === true)
     } catch { /* nothing to remove, or the host is gone; the file is the only copy */ }
   }
 
