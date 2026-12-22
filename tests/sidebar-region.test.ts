@@ -709,6 +709,42 @@ describe('deleting one conversation', () => {
     await Promise.resolve()
   })
 
+  it('queues a second delete for another conversation instead of dropping it', async () => {
+    // Reported: while one deletion was driving the website's own menu, pressing
+    // Delete on another row did nothing at all. Both requests are real, so the
+    // second waits for the first to settle and then still runs — and the waiting
+    // reader is told that a delete is in progress instead of seeing a dead button.
+    const h = harness({ items: [item(1), item(2), item(3)] })
+    const pending: { resolve?: () => void } = {}
+    h.deleteConversation.mockImplementationOnce(() => new Promise<void>(resolve => { pending.resolve = resolve }))
+    h.deleteConversation.mockResolvedValue({ ok: true, value: { deleted: true } })
+
+    askToDelete(h, 0)
+    askToDelete(h, 1)
+    expect(h.deleteConversation).toHaveBeenCalledTimes(1)
+    expect(h.deleteConversation).toHaveBeenCalledWith(item(1).url)
+    expect(h.text()).toBe(en['history.deleting'])
+
+    pending.resolve?.()
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(h.deleteConversation).toHaveBeenCalledTimes(2)
+    expect(h.deleteConversation).toHaveBeenNthCalledWith(2, item(2).url)
+    expect(h.text()).toBe('')
+  })
+
+  it('still deletes the queued row when the first delete is refused', async () => {
+    const h = harness({ items: [item(1), item(2)] })
+    h.deleteConversation.mockResolvedValueOnce({ ok: false, error: { code: 'WEB_DELETE_NOT_CONFIRMED' } })
+    h.deleteConversation.mockResolvedValue({ ok: true, value: { deleted: true } })
+
+    askToDelete(h, 0)
+    askToDelete(h, 1)
+    await new Promise(resolve => setTimeout(resolve, 0))
+
+    expect(h.deleteConversation).toHaveBeenCalledTimes(2)
+    expect(h.deleteConversation).toHaveBeenNthCalledWith(2, item(2).url)
+  })
+
   it('leaves the list alone when the delete cannot be confirmed', async () => {
     // The row must not disappear because a delete was attempted: only the website
     // removing it is evidence, and the mirror is told separately.

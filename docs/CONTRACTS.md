@@ -527,6 +527,15 @@ interface ArchiveRepository {
 
 **回归测试（`tests/capture-preset.test.ts`）**：默认模式被预选中；已知 id 可切换、不在名单里的 id 被拒；名单读不到时仍进入 `ready` 且 `presetId` 为空、`presetError` 有值；信封携带合法 preset、缺省时键不存在、非法 id 与多余键被拒（snapshot 经真实 `buildWebImport` 生成，不用手写假数据）。
 
+**连续删除排队执行，不再吞掉第二次删除（1.1.12）**
+
+读者报告：删除一条会话时插件会操作网页侧栏；自动操作还在进行时，再点另一条会话的删除没有任何效果。根因是 `sidebar-region` 用单个 `pendingDelete` 布尔值表示「正在删除」，第二次 `deleteNow()` 命中后直接 `return`，请求被静默丢弃；`pendingPin` 也是同样的形状，并且删除与置顶之间没有互斥。
+
+- **行操作串行队列**：删除与置顶/取消置顶共用一个 FIFO 队列，一次只驱动一个网页菜单。读者在一条删除进行中仍可对另一条会话发起删除：请求入队，前一条落定后按点击顺序继续执行。同一 URL 的完全重复请求（进行中或排队中）仍会被忽略，不会对同一条会话重复操作。某条被拒绝只在提示行显示错误，不会取消排在后面的请求。
+- **忙碌提示**：删除进行中时提示行显示 `正在删除…` / `Deleting…`；错误提示仍优先。排队中的点击因此不会看起来像死按钮。
+- **等待页面稳定**：`DesktopWebCarrier.deleteConversation()` 与 `setPinned()` 不再在 `phase !== 'ready'` 时立即返回 `WEB_HISTORY_UNAVAILABLE`。若 guest 正在 `loading` 或 `starting`（上一条删除可能让网站跳转），最多等待 `OPEN_SETTLE_MS`（15 秒）到 `ready` 再开始导航到目标会话；`idle` / `error` 状态或超时仍按 `WEB_HISTORY_UNAVAILABLE` 拒绝，挂载代次变化或被取消仍返回对应的 canceled 错误码。
+- **回归测试**：`tests/sidebar-region.test.ts` 63 个（新增：第一条删除进行中时第二条不同会话的删除入队并按顺序执行、等待期间显示忙碌提示、第一条被拒后仍继续执行队列中的第二条）；`tests/desktop-web-carrier.test.ts` 46 个（新增：guest 正在加载时删除会等待页面稳定后继续，而不是立即拒绝）。全量 468 个测试 / 29 个文件通过；真实网站的连续删除仍需实机验收。
+
 **保存/恢复/清除核验宿主会话与分区归属（1.1.11）**
 
 市场审核要求「保存、恢复和清除都核验宿主会话与分区归属，旧宿主无法核验时也要拒绝」。实现：

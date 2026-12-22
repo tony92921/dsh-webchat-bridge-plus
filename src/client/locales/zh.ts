@@ -16,6 +16,7 @@ export const zh: Record<DshChatBridgeLocaleKey, string> = {
   'history.deleteRow': '删除',
   'history.rowMenuLabel': '「{title}」的更多操作',
   'history.deleteRowLabel': '删除对话「{title}」，会同时在网页端删除',
+  'history.deleting': '正在删除…',
   'history.pinRow': '置顶',
   'history.unpinRow': '取消置顶',
   'history.pinRowLabel': '置顶对话「{title}」',

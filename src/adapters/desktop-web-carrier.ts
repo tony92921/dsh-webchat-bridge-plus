@@ -404,19 +404,47 @@ class DesktopWebCarrier implements PresentedWebCarrier {
   }
 
   /**
+   * Wait for an in-flight page load to settle before driving a row menu.
+   *
+   * Row operations run one at a time, and the previous deletion can make the
+   * website navigate, leaving the guest loading at the instant the next queued
+   * request starts. The page is ready again a moment later; refusing the
+   * reader's request during that moment made back-to-back deletes fail. Only a
+   * navigation in flight is waited for: an idle or errored guest is not ready,
+   * and says so immediately.
+   * @param stop - the operation's abort signal.
+   * @param generation - the mount generation the request was made in.
+   * @returns whether the guest reached `ready` in this request's lifetime.
+   */
+  private async settleRowAction(stop: AbortSignal, generation: number): Promise<boolean> {
+    const deadline = Date.now() + OPEN_SETTLE_MS
+    while (Date.now() < deadline) {
+      if (stop.aborted || this.disposed || this.generation !== generation) return false
+      if (this.state.phase === 'ready') return true
+      if (this.state.phase !== 'loading' && this.state.phase !== 'starting') return false
+      // oxlint-disable-next-line eslint/no-await-in-loop -- waiting on the guest's own phase.
+      await new Promise(resolve => setTimeout(resolve, 120))
+    }
+    return this.state.phase === 'ready'
+  }
+
+  /**
    * Delete one conversation by pressing the website's own controls.
    *
    * Deliberately narrower than `readHistory`: no retry, no chaining, no batch.
    * A deletion the reader asked for either happens once or reports why not.
    */
   async deleteConversation(url: string): Promise<Result<{ deleted: true }>> {
-    if (this.state.phase !== 'ready') {
-      return errCode('WEB_HISTORY_UNAVAILABLE', 'guest is not ready to delete')
-    }
     const generation = this.generation
     const lifetime = this.lifetime?.signal
     const stop = AbortSignal.any([...(lifetime === undefined ? [] : [lifetime]), AbortSignal.timeout(DELETE_TIMEOUT_MS)])
     if (stop.aborted) return errCode('WEB_DELETE_CANCELED', 'delete canceled')
+    if (this.state.phase !== 'ready') {
+      const settled = await this.settleRowAction(stop, generation)
+      if (this.disposed || this.generation !== generation) return errCode('WEB_DELETE_CANCELED', 'delete superseded')
+      if (stop.aborted) return errCode('WEB_DELETE_CANCELED', 'delete canceled')
+      if (!settled) return errCode('WEB_HISTORY_UNAVAILABLE', 'guest is not ready to delete')
+    }
 
     // The website only offers a conversation's own menu once that conversation is
     // the open one — measured on the reader's page: the row's "…" appears after
@@ -461,13 +489,18 @@ class DesktopWebCarrier implements PresentedWebCarrier {
   async setPinned(url: string, pinned: boolean): Promise<Result<{ pinned: boolean }>> {
     const action = pinned ? 'pin' : 'unpin'
     const fallback: ErrorCode = pinned ? 'WEB_PIN_FAILED' : 'WEB_UNPIN_FAILED'
-    if (this.state.phase !== 'ready') {
-      return errCode('WEB_HISTORY_UNAVAILABLE', 'guest is not ready to pin')
-    }
     const generation = this.generation
     const lifetime = this.lifetime?.signal
     const stop = AbortSignal.any([...(lifetime === undefined ? [] : [lifetime]), AbortSignal.timeout(DELETE_TIMEOUT_MS)])
     if (stop.aborted) return errCode(pinned ? 'WEB_PIN_CANCELED' : 'WEB_UNPIN_CANCELED', 'pin canceled')
+    if (this.state.phase !== 'ready') {
+      const settled = await this.settleRowAction(stop, generation)
+      if (this.disposed || this.generation !== generation) {
+        return errCode(pinned ? 'WEB_PIN_CANCELED' : 'WEB_UNPIN_CANCELED', 'pin superseded')
+      }
+      if (stop.aborted) return errCode(pinned ? 'WEB_PIN_CANCELED' : 'WEB_UNPIN_CANCELED', 'pin canceled')
+      if (!settled) return errCode('WEB_HISTORY_UNAVAILABLE', 'guest is not ready to pin')
+    }
 
     const opened = await this.openAndSettle(url, stop)
     if (!opened.ok) return opened

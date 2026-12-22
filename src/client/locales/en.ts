@@ -17,6 +17,7 @@ export const en = {
   'history.deleteRow': 'Delete',
   'history.rowMenuLabel': 'More actions for "{title}"',
   'history.deleteRowLabel': 'Delete conversation "{title}", also removing it on the website',
+  'history.deleting': 'Deleting…',
   'history.pinRow': 'Pin',
   'history.unpinRow': 'Unpin',
   'history.pinRowLabel': 'Pin conversation "{title}"',

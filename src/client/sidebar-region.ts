@@ -93,6 +93,16 @@ export function regionAction(chat: boolean, collapsed: boolean, regions: number)
 /** Identity translator: the key itself until the first locale-bound update. */
 const RAW_KEY: Translate = key => key
 
+/** One row operation the reader asked for, waiting for or holding the guest. */
+interface RowAction {
+  kind: 'delete' | 'pin'
+  url: string
+  /** Meaningful for a pin: true pins the row, false unpins it. */
+  pinned: boolean
+  /** Identity used to drop only an exact duplicate request. */
+  key: string
+}
+
 export interface SidebarWebRegionPorts {
   /** The validated website list; already cancellable and rate-limited. */
   readonly history: WebHistoryPort
@@ -278,15 +288,17 @@ export function createSidebarWebRegion(ports: SidebarWebRegionPorts, scope: Docu
   /** Where the reader was, kept so a re-attach can put them back. */
   let rememberedOffset = 0
   /**
-   * True while a delete the reader confirmed is in flight.
+   * Row operations the reader asked for, waiting their turn.
    *
-   * Guards against a second confirmation firing before the first settles: two
-   * overlapping presses of the website's own menu would race, and the reader
-   * asked for one conversation.
+   * A delete or a pin drives the website's own menu and may navigate the guest,
+   * so two can never run at once. The reader may still ask for another row while
+   * one is in flight: that request queues here and starts once the previous one
+   * settles. Dropping it silently is what made a second delete appear to do
+   * nothing at all.
    */
-  let pendingDelete = false
-  /** True while a pin/unpin the reader asked for is in flight; same reason. */
-  let pendingPin = false
+  const rowQueue: RowAction[] = []
+  /** The row operation running right now, or undefined when the queue is idle. */
+  let activeRowAction: RowAction | undefined
   /**
    * The code of the last failed delete, shown under the list until the next one.
    *
@@ -309,7 +321,11 @@ export function createSidebarWebRegion(ports: SidebarWebRegionPorts, scope: Docu
     const busy = state.loadingMore || state.refreshing
     // A failed delete outranks the phase note: the reader just pressed a button
     // and got nothing, so the reason is the most useful thing this line can say.
-    const deleteNote = deleteError === undefined ? '' : t(ERROR_KEYS[deleteError as ErrorCode])
+    // While a delete runs, say so: a queued request must not look like a dead
+    // button just because the website's own menu is still busy with the previous one.
+    const deleteNote = deleteError !== undefined
+      ? t(ERROR_KEYS[deleteError as ErrorCode])
+      : activeRowAction?.kind === 'delete' ? t('history.deleting') : ''
     const noteText = deleteNote !== '' ? deleteNote : phaseNote(state, visible.length, needle !== '', t)
 
     // Labels, note and button state are written in place, and each write is
@@ -558,34 +574,70 @@ export function createSidebarWebRegion(ports: SidebarWebRegionPorts, scope: Docu
   }
 
   /**
-   * Delete one row, immediately.
+   * Put one row operation in line, or ignore an exact repeat already waiting.
+   *
+   * A different conversation is a new request and is kept even while another one
+   * is running. The same entry asked for twice in a row is a repeat of the same
+   * sentence — for a delete it would only find the row already gone.
+   */
+  const enqueueRowAction = (kind: RowAction['kind'], item: WebHistoryItem, pinned: boolean): void => {
+    if (disposed) return
+    const key = kind === 'delete' ? `delete:${item.url}` : `pin:${item.url}:${pinned ? 'true' : 'false'}`
+    if (activeRowAction?.key === key || rowQueue.some(queued => queued.key === key)) return
+    rowQueue.push({ kind, url: item.url, pinned, key })
+    if (activeRowAction === undefined) void drainRowActions()
+    else render()
+  }
+
+  /**
+   * Run queued row operations strictly one after another.
+   *
+   * Each one drives the website's own menu and may navigate between rows, so
+   * overlapping them would race the guest; waiting their turn is the only shape
+   * the site supports. Every request still gets its own result, in the order the
+   * reader asked. A refusal is reported through the note line and the queue
+   * continues: one refused row must not cancel the others the reader asked for.
+   */
+  const drainRowActions = async (): Promise<void> => {
+    while (rowQueue.length > 0) {
+      if (disposed) break
+      const next = rowQueue.shift()
+      if (next === undefined) break
+      activeRowAction = next
+      deleteError = undefined
+      render()
+      const fallback = next.kind === 'delete' ? 'WEB_DELETE_FAILED' : (next.pinned ? 'WEB_PIN_FAILED' : 'WEB_UNPIN_FAILED')
+      try {
+        // oxlint-disable-next-line eslint/no-await-in-loop -- row operations must run one at a time.
+        const result = await Promise.resolve(next.kind === 'delete'
+          ? ports.deleteConversation(next.url)
+          : ports.setPinned(next.url, next.pinned))
+        // A refusal has to be visible. Reporting it through the note line is what
+        // turns "nothing happened" into "here is why nothing happened".
+        const failure = describeDeleteFailure(result, fallback)
+        if (failure !== undefined) reportDeleteError(failure)
+      } catch {
+        reportDeleteError(fallback)
+      }
+      activeRowAction = undefined
+    }
+    activeRowAction = undefined
+    if (!disposed) render()
+  }
+
+  /**
+   * Delete one row.
    *
    * The reader asked for this: pressing delete in the row menu now deletes, with
-   * no second question. The old inline bar existed because the *native* `confirm()`
-   * was reported as doing nothing inside a webview — the fix was to stop depending
-   * on a native dialog, not to add a decision point. With the ask gone, the menu
-   * entry is the whole decision: the reader opened a menu, and chose Delete from it.
+   * no second question. The menu entry is the whole decision. What replaces the
+   * confirmation is recoverability of information, not a prompt: the row is only
+   * removed once the website confirms, a refusal is shown in the note line, and
+   * the website's own undo/history remains what it was.
    *
-   * What replaces the confirmation is recoverability of information, not a prompt:
-   * the row is only removed once the website confirms, a refusal is shown in the
-   * note line, and the website's own undo/history remains what it was.
+   * A second delete asked for while this one is running is queued, not dropped.
    */
   const deleteNow = (item: WebHistoryItem): void => {
-    if (disposed || pendingDelete) return
-    pendingDelete = true
-    deleteError = undefined
-    render()
-    void Promise.resolve(ports.deleteConversation(item.url)).then(result => {
-      // A refusal has to be visible. Reporting it through the note line is what
-      // turns "nothing happened" into "here is why nothing happened".
-      const failure = describeDeleteFailure(result)
-      if (failure !== undefined) reportDeleteError(failure)
-    }).catch(() => {
-      reportDeleteError('WEB_DELETE_FAILED')
-    }).finally(() => {
-      pendingDelete = false
-      if (!disposed) render()
-    })
+    enqueueRowAction('delete', item, false)
   }
 
   /** Publish the reason a delete failed so the note line can show it. */
@@ -612,19 +664,7 @@ export function createSidebarWebRegion(ports: SidebarWebRegionPorts, scope: Docu
    * @param pinned - the state the reader asked for.
    */
   const togglePin = (item: WebHistoryItem, pinned: boolean): void => {
-    if (disposed || pendingPin) return
-    pendingPin = true
-    deleteError = undefined
-    render()
-    void Promise.resolve(ports.setPinned(item.url, pinned)).then(result => {
-      const failure = describeDeleteFailure(result, pinned ? 'WEB_PIN_FAILED' : 'WEB_UNPIN_FAILED')
-      if (failure !== undefined) reportDeleteError(failure)
-    }).catch(() => {
-      reportDeleteError(pinned ? 'WEB_PIN_FAILED' : 'WEB_UNPIN_FAILED')
-    }).finally(() => {
-      pendingPin = false
-      if (!disposed) render()
-    })
+    enqueueRowAction('pin', item, pinned)
   }
 
   /**

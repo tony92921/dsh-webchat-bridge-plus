@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.1.12 - back-to-back deletes queue instead of silently dropping the second (2026-12-22)
+
+- A reader reported that pressing Delete on one conversation drove the website's own sidebar delete, but pressing Delete on another conversation while that was still running did nothing.
+  - **Root cause**: `sidebar-region` guarded row actions with a single `pendingDelete` boolean and returned early from `deleteNow()` whenever it was set, so the second request was dropped without a word. `pendingPin` had the same shape, and a delete and a pin could overlap.
+  - **Serial row-action queue**: delete and pin/unpin now share one FIFO queue. A different conversation asked for while another row operation is in flight is queued and runs, in the order asked, once the previous one settles. An exact repeat request for the same URL is still ignored. A refusal is shown in the note line and does not cancel the rest of the queue.
+  - **Busy note**: while a delete is running the note reads `正在删除…` / `Deleting…`, so a queued click no longer looks like a dead button; failure notes still take priority.
+  - **Wait for a settling page**: `DesktopWebCarrier.deleteConversation()` and `setPinned()` no longer return `WEB_HISTORY_UNAVAILABLE` immediately when the guest is `loading` or `starting` (the previous delete may have made the website navigate). They wait up to `OPEN_SETTLE_MS` for `ready`, then open the target conversation; `idle`/`error` and timeout still refuse, and cancellation or a mount change still reports the corresponding canceled code.
+- Tests: 468 across 29 files (sidebar-region 63, desktop-web-carrier 46). Synthetic tests only; back-to-back delete on the real website is not yet manually verified.
+
 ## 1.1.11 - save, restore and clear verify the host session and guest partition ownership (2026-12-17)
 
 - The market review asked that save, restore and clear all verify the host session and partition ownership, and that old hosts which cannot verify must also be refused.

@@ -1064,4 +1064,32 @@ describe('managed native-guest lifecycle', () => {
     expect(opener.off).toHaveBeenCalled()
     carrier.dispose()
   })
+
+  it('waits for an in-flight page load before starting a queued delete', async () => {
+    const { carrier, host, doc } = fixture()
+    const webview = await mountReady(carrier, host, doc, HOME)
+    const answer = webview.executeJavaScript.getMockImplementation()
+    if (answer === undefined) throw new Error('webview stub has no executeJavaScript implementation')
+    webview.executeJavaScript.mockImplementation(async (code: string) => {
+      if (code.includes('"action":"delete"')) return { ok: true, value: { deleted: true } }
+      return await answer(code)
+    })
+    const target = 'https://chat.deepseek.com/a/chat/s/cccccccccccccccccccccccccccccccc'
+    // The previous deletion made the site navigate; the next queued delete starts
+    // while that load is still in flight. It must wait for the page to settle
+    // instead of refusing the reader's request as "not ready".
+    webview.dispatchEvent(new Event('did-start-navigation'))
+    const deleting = carrier.deleteConversation(target)
+    webview.currentUrl = HOME
+    webview.dispatchEvent(new Event('did-finish-load'))
+    await vi.advanceTimersByTimeAsync(120)
+    expect(webview.loadURL).toHaveBeenCalledWith(target)
+    webview.currentUrl = target
+    webview.dispatchEvent(new Event('did-finish-load'))
+    await vi.advanceTimersByTimeAsync(120)
+    const deleted = await deleting
+    expectOk(deleted)
+    expect(deleted.ok && deleted.value.deleted).toBe(true)
+    carrier.dispose()
+  })
 })
