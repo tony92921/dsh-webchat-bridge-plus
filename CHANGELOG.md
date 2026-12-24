@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.1.13 - very old rows can be deleted again; the header badge follows the build (2026-12-24)
+
+- A reader reported that deleting a very old web conversation from the DSH sidebar showed "网页列表里找不到这条对话了，可能已被删除；点一次刷新即可同步。" even though the conversation was still there and the panel listed it.
+  - **Root cause**: the plugin's mirror deliberately keeps every row it has already seen (so a narrow re-read does not shorten the list), while the website's sidebar remounts with only its first batch after a navigation. Deleting a row opens that conversation first, which reloads the guest document; `locateRow()` only searched the freshly rendered DOM, so every row older than that first batch was reported as missing.
+  - **Page back to the row**: when the first lookup finds nothing, the delete/pin reader now scrolls the website's own list to the end (stepping back 400 px first when it is already there, because the site fetches on a real scroll transition), waits for the row count to grow, and repeats until the target anchor is rendered or the list stops producing rows. It follows the history reader's measurement: the batch is roughly 99 rows about 2.5 s after reaching the end.
+  - **Bounds**: the in-page search stops after consecutive quiet rounds (2 × 4.5 s) when no more rows arrive, and has a 240 s ceiling. The operation timeout is now 300 s (was 45 s) and the guest transport gets 5 s more, so a long but progressing list is not cut off as a canceled delete. The found row is brought into the viewport before its hover chrome and menu are driven.
+  - Both delete and pin/unpin use the same reader, so all three row actions benefit. Recent rows that are still in the first batch take the original path with no extra scrolling.
+  - **Tests**: new `tests/delete-old-row.test.ts` (5) checks the lookup order, the scroll/poll algorithm against a simulated paged sidebar (found in the second batch; gives up promptly at the end), and the guest payload; `tests/desktop-web-carrier.test.ts` gains one test that the budgets travel with the script. Synthetic tests only — real-site deletion of a very old conversation still needs manual acceptance.
+- The panel header badge hard-coded `v1.0.0` from the old package name and never showed the installed version. `panel.versionBadge` is now `v{version}` in both dictionaries and reads `BRIDGE_BUILD`, so 1.1.13 shows `v1.1.13` and every later release follows automatically. `tests/panel-render.test.tsx` pins it.
+
 ## 1.1.12 - back-to-back deletes queue instead of silently dropping the second (2026-12-22)
 
 - A reader reported that pressing Delete on one conversation drove the website's own sidebar delete, but pressing Delete on another conversation while that was still running did nothing.

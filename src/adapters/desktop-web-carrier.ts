@@ -175,11 +175,29 @@ const PIN_CODES = [
   'WEB_UNPIN_ROW_NOT_FOUND', 'WEB_UNPIN_NO_MENU', 'WEB_UNPIN_NOT_CONFIRMED',
 ] as const
 
-/** Settle timings for the delete script: generous enough for the site's menus. */
-const DELETE_TIMINGS = { settleAttempts: 12, settleDelay: 250, maxCandidates: 40 } as const
+/**
+ * Settle timings for the delete script: generous enough for the site's menus,
+ * and enough patience to page the website's own list back to an old row.
+ *
+ * The measured batch is ~99 rows about 2.5 s after reaching the end, and the
+ * plugin's mirror holds at most 5000 rows. The search budget covers that whole
+ * mirror; a list with nothing more to offer ends after `quietLoadRounds` empty
+ * waits (2 × 4.5 s) instead of using the budget.
+ */
+const DELETE_TIMINGS = {
+  settleAttempts: 12, settleDelay: 250, maxCandidates: 40,
+  rowSearchMs: 240000, rowWaitMs: 4500, rowPollMs: 200, quietLoadRounds: 2,
+} as const
 
-/** One deletion must finish or report; a hung guest is a refusal, not a wait. */
-const DELETE_TIMEOUT_MS = 45000
+/**
+ * One deletion must finish or report; a hung guest is a refusal, not a wait.
+ *
+ * Raised from 45 s because opening the conversation resets the website's list to
+ * its first batch: deleting a very old conversation first has to scroll the site
+ * back through its batches. The script itself stops much earlier when the list
+ * stops growing.
+ */
+const DELETE_TIMEOUT_MS = 300000
 
 /**
  * How long the delete waits for the guest to finish opening the conversation.
@@ -566,7 +584,10 @@ class DesktopWebCarrier implements PresentedWebCarrier {
         off = () => { stop.removeEventListener('abort', listener) }
       })
       const script = webDeleteScript(url, DELETE_TIMINGS, this.toggleHints, action)
-      return await Promise.race([this.guest.execute(script), canceled])
+      // The guest transport gets a slightly larger ceiling than the operation, so a
+      // timeout is reported by the abort signal above (with the right code) rather
+      // than as a generic failed script evaluation.
+      return await Promise.race([this.guest.execute(script, DELETE_TIMEOUT_MS + 5000), canceled])
     } catch { return errCode('WEB_DELETE_CANCELED', 'delete was interrupted') } finally { off?.() }
   }
 

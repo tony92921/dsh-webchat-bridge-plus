@@ -527,6 +527,21 @@ interface ArchiveRepository {
 
 **回归测试（`tests/capture-preset.test.ts`）**：默认模式被预选中；已知 id 可切换、不在名单里的 id 被拒；名单读不到时仍进入 `ready` 且 `presetId` 为空、`presetError` 有值；信封携带合法 preset、缺省时键不存在、非法 id 与多余键被拒（snapshot 经真实 `buildWebImport` 生成，不用手写假数据）。
 
+**很旧的会话也能删除：先翻回网页列表里的那一行（1.1.13）**
+
+读者报告：从 DSH 侧栏删除一条非常久的历史对话时，提示「网页列表里找不到这条对话了，可能已被删除；点一次刷新即可同步」，但对话明明还在。根因不是会话真的不存在，而是**镜像比网页 DOM 记得更多**：
+
+- 网页会话镜像（`mergeItems`）按设计保留已经见过的行，打开会话后的一次较窄读取不会缩短列表；而网页自己的侧栏在导航后会重新挂载，只渲染第一批（实测 1000+ 行会缩回 100 行）。`openAndSettle` 打开目标会话会重新加载 guest 文档，旧会话的锚点因此不在新 DOM 里。
+- 原来的 `locateRow()` 只查当前 DOM；第一批以外的旧行一律被当作「找不到」。
+
+修法（删除、置顶、取消置顶共用的行读取器）：
+
+- 第一次 `locateRow()` 找不到时，调用 `locateRowThroughMore()`：找到列表里真正溢出的最深滚动容器，滚到末尾（若已在末尾先回退 400px，因为网站只在真实的滚动过渡上取下一批），然后轮询等待目标锚点出现或 `countRows()` 增长；增长后再次滚到底，直到找到目标或列表不再增长。
+- 有限度：连续 `quietLoadRounds`（2）轮、每轮 `rowWaitMs`（4500ms）都没有新行就结束；脚本总预算 `rowSearchMs`（240000ms）。行操作总超时 `DELETE_TIMEOUT_MS` 从 45s 提高到 300s，guest 传输超时再多给 5s，避免长但仍在推进的列表被中途取消。
+- 找到行后先 `scrollIntoView({ block: 'center' })` 把目标行放进视口，再驱动它的悬停按钮/菜单（菜单定位依赖行的测量框）。第一批内能找到的近期会话走原路径，不做额外滚动。
+- 错误码不变：只有把列表翻到不再增长仍找不到，才返回 `WEB_DELETE_ROW_NOT_FOUND` / `WEB_PIN_ROW_NOT_FOUND` / `WEB_UNPIN_ROW_NOT_FOUND`。
+- 回归测试：`tests/delete-old-row.test.ts` 5 个（查找顺序、滚动轮询算法在模拟分页侧栏上第二批找到目标、列表结束时及时放弃、时间预算进入 guest payload）；`tests/desktop-web-carrier.test.ts` 新增 1 个确认预算随脚本传给 guest。合成测试通过；真实网站的极旧会话删除仍待实机验收。
+
 **连续删除排队执行，不再吞掉第二次删除（1.1.12）**
 
 读者报告：删除一条会话时插件会操作网页侧栏；自动操作还在进行时，再点另一条会话的删除没有任何效果。根因是 `sidebar-region` 用单个 `pendingDelete` 布尔值表示「正在删除」，第二次 `deleteNow()` 命中后直接 `return`，请求被静默丢弃；`pendingPin` 也是同样的形状，并且删除与置顶之间没有互斥。

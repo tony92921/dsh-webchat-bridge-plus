@@ -1092,4 +1092,32 @@ describe('managed native-guest lifecycle', () => {
     expect(deleted.ok && deleted.value.deleted).toBe(true)
     carrier.dispose()
   })
+
+  it('gives an old row time to be paged back into the website sidebar before the delete refuses', async () => {
+    const { carrier, host, doc } = fixture()
+    const webview = await mountReady(carrier, host, doc, HOME)
+    const answer = webview.executeJavaScript.getMockImplementation()
+    if (answer === undefined) throw new Error('webview stub has no executeJavaScript implementation')
+    let deleteScript = ''
+    webview.executeJavaScript.mockImplementation(async (code: string) => {
+      if (code.includes('"action":"delete"')) {
+        deleteScript = code
+        return { ok: true, value: { deleted: true } }
+      }
+      return await answer(code)
+    })
+    const target = 'https://chat.deepseek.com/a/chat/s/dddddddddddddddddddddddddddddddd'
+    const deleting = carrier.deleteConversation(target)
+    webview.currentUrl = target
+    webview.dispatchEvent(new Event('did-finish-load'))
+    await vi.advanceTimersByTimeAsync(120)
+    expectOk(await deleting)
+    // The whole old-row budget must travel with the script: the reader walks the
+    // website's own batches (roughly 99 rows every 2.5 s) until the row is drawn.
+    expect(deleteScript).toContain('"rowSearchMs":240000')
+    expect(deleteScript).toContain('"rowWaitMs":4500')
+    expect(deleteScript).toContain('"rowPollMs":200')
+    expect(deleteScript).toContain('"quietLoadRounds":2')
+    carrier.dispose()
+  })
 })

@@ -32,6 +32,22 @@ export interface DeleteOptions {
   settleAttempts: number
   /** Menu/confirmation labels are never matched; geometry and structure only. */
   maxCandidates: number
+  /**
+   * How long the reader may keep scrolling the website's list to bring an older
+   * row back into the DOM, in ms.
+   *
+   * A full page load leaves the website's sidebar with its first batch only. The
+   * plugin's mirror keeps the rows it has already seen, so a conversation the
+   * reader can see in the panel may still be real while its row is no longer
+   * rendered here. Scrolling to the end is what asks the site for the next batch.
+   */
+  rowSearchMs: number
+  /** How long one scroll may wait for the site to append its next batch, in ms. */
+  rowWaitMs: number
+  /** How often that wait checks for the row or for a growing row count, in ms. */
+  rowPollMs: number
+  /** How many empty waits in a row mean the site has no older rows to offer. */
+  quietLoadRounds: number
   /** Where the toggle was found last time, when the caller has that. */
   hints?: ToggleHints
 }
@@ -813,6 +829,75 @@ function deleteConversation(options: DeleteOptions): unknown {
       try { return new URL(href, location.origin).href === wanted.href } catch { return false }
     })
   }
+
+  /**
+   * Scroll the website's own list towards older rows until this row is rendered.
+   *
+   * Opening the target conversation navigates the guest document, and the site's
+   * sidebar comes back with its first batch only. The plugin's mirror deliberately
+   * keeps the rows it has already seen (see `mergeItems`), so the reader can ask
+   * to delete a conversation that is genuinely in their account and visibly
+   * listed in the panel, while its anchor no longer exists in this fresh DOM.
+   * Refusing straight away used to report "row not found" for every conversation
+   * older than that first batch.
+   *
+   * This does what the reader would do: scroll to the end so the site fetches the
+   * next batch, wait for the rows to arrive, and repeat until the row appears or
+   * the list stops growing. It is bounded both by the caller's time budget and by
+   * consecutive quiet rounds, so a list that simply ends returns promptly.
+   * @returns the row once the site has rendered it, or `undefined` when the list
+   * stopped producing rows without it.
+   */
+  const locateRowThroughMore = async (): Promise<HTMLAnchorElement | undefined> => {
+    const deadline = Date.now() + options.rowSearchMs
+    const countRows = (): number => root.querySelectorAll('a._546d736').length
+    let rows = countRows()
+    /**
+     * The element that actually scrolls the list: the container is not always the
+     * scroller. Same measured rule as the history reader.
+     */
+    const scroller = (): HTMLElement => {
+      let best = root
+      let room = root.scrollHeight - root.clientHeight
+      for (const node of Array.from(root.querySelectorAll<HTMLElement>('*'))) {
+        const inner = node.scrollHeight - node.clientHeight
+        if (node.clientHeight > 0 && inner > room + 8) { best = node; room = inner }
+      }
+      return best
+    }
+    let quietRounds = 0
+    while (Date.now() < deadline) {
+      const box = scroller()
+      const room = box.scrollHeight - box.scrollTop - box.clientHeight
+      if (room < 8) {
+        // The site asks for more on a scroll *transition* towards the end. A list
+        // already at the end is stepped back first, so the reach is a real move.
+        box.scrollTop = Math.max(0, box.scrollTop - 400)
+        box.dispatchEvent(new Event('scroll'))
+      }
+      box.scrollTop = box.scrollHeight
+      box.dispatchEvent(new Event('scroll'))
+
+      const waitUntil = Math.min(deadline, Date.now() + options.rowWaitMs)
+      let grew = false
+      while (Date.now() < waitUntil) {
+        // oxlint-disable-next-line eslint/no-await-in-loop -- polling the page's own fetch, one round at a time.
+        await pause(options.rowPollMs)
+        const rendered = locateRow()
+        if (rendered !== undefined) return rendered
+        const now = countRows()
+        if (now > rows) {
+          rows = now
+          grew = true
+          break
+        }
+      }
+      if (grew) { quietRounds = 0; continue }
+      quietRounds++
+      if (quietRounds >= options.quietLoadRounds) break
+    }
+    return locateRow()
+  }
   /** Row lookup is repeated after the sidebar reveal, because the list is rebuilt. */
   let row = locateRow()
 
@@ -1149,9 +1234,17 @@ function deleteConversation(options: DeleteOptions): unknown {
     if (!shown(root)) return failure('WEB_SIDEBAR_COLLAPSED', sidebarProbe())
     await pause(240)
     row = locateRow()
+    if (row === undefined) row = await locateRowThroughMore()
     if (row === undefined) return failure(ROW_NOT_FOUND)
     // Bound to a local constant so every later use is provably the same row.
     const targetRow = row
+    // Older rows are found at the bottom of a long list. Bring the row the action
+    // targets into the viewport before hovering it: the page paints its "…"
+    // chrome and anchors its menu around the row's measured box.
+    if (typeof targetRow.scrollIntoView === 'function') {
+      try { targetRow.scrollIntoView({ block: 'center', inline: 'nearest' }) } catch { /* older engines: no options */ }
+    }
+    await pause(80)
 
     // ---- Step 1: reveal the row's own menu button, then open the menu.
     //
@@ -1461,12 +1554,21 @@ function deleteConversation(options: DeleteOptions): unknown {
  */
 export function webDeleteScript(
   url: string,
-  limits: { settleAttempts: number; settleDelay: number; maxCandidates: number },
+  limits: {
+    settleAttempts: number
+    settleDelay: number
+    maxCandidates: number
+    rowSearchMs: number
+    rowWaitMs: number
+    rowPollMs: number
+    quietLoadRounds: number
+  },
   hints?: ToggleHints,
   action: 'delete' | 'pin' | 'unpin' = 'delete',
 ): string {
   const payload: DeleteOptions & Record<string, unknown> = {
     url, action, settleAttempts: limits.settleAttempts, settleDelay: limits.settleDelay, maxCandidates: limits.maxCandidates,
+    rowSearchMs: limits.rowSearchMs, rowWaitMs: limits.rowWaitMs, rowPollMs: limits.rowPollMs, quietLoadRounds: limits.quietLoadRounds,
   }
   // Only sent when there is something to send: an absent key is an absent hint, and
   // `exactOptionalPropertyTypes` would otherwise object to an explicit `undefined`.
