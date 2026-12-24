@@ -8,22 +8,24 @@
 **在 DeepSeek Harness 中无缝切换网页版聊天与工作区，一键把聊天会话导入工作。**
 
 <p align="center">
-  <img src="./assets/hero.png" alt="dsh-webchat-bridge-plus：网页版聊天与工作区切换、聊天历史一键导入功能示意图" width="100%">
-</p>
-
-<p align="center">
   <a href="https://github.com/tony92921/dsh-webchat-bridge-plus/releases/latest">下载最新版本</a> ·
   <a href="#安装">安装指南</a> ·
   <a href="./docs/COMPATIBILITY.md">兼容性</a> ·
   <a href="./LICENSE">MIT License</a>
 </p>
 
-> 上图是功能介绍插画。插件是独立社区项目，适用于官方 **DeepSeek Harness Desktop 0.2.1-rc.3**。
+> 插件是独立社区项目，适用于官方 **DeepSeek Harness Desktop 0.2.1-rc.3**。
 
-实际界面截图：聊天区、网页会话侧栏以及「转为工作」入口。
+实际界面：聊天区、网页会话侧栏以及「转为工作」入口。
 
 <p align="center">
   <img src="./assets/screenshot-chat.png" alt="dsh-webchat-bridge-plus 实际界面：聊天区、网页会话列表与转为工作按钮" width="100%">
+</p>
+
+导入前核对当前网页对话：选择目标工作区与使用模式，并可逐条删除不需要的消息。
+
+<p align="center">
+  <img src="./assets/screenshot-import-dialog.png" alt="核对当前网页对话：选择工作区、导入模式并预览消息" width="720">
 </p>
 
 ## 从聊天到工作

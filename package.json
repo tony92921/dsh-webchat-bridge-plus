@@ -28,11 +28,11 @@
     "LICENSE",
     "THIRD_PARTY_NOTICES.md",
     "README.en.md",
-    "assets/hero.png",
+    "assets/screenshot-chat.png",
+    "assets/screenshot-import-dialog.png",
     "assets/lang-zh.svg",
     "assets/lang-en.svg",
     "assets/README.md",
-    "assets/hero.prompt.md",
     "CHANGELOG.md"
   ],
   "dsh": {

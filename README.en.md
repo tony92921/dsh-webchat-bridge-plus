@@ -8,22 +8,24 @@
 **Seamlessly switch between DeepSeek web chat and your workspace inside DeepSeek Harness. Import a conversation into work with one click.**
 
 <p align="center">
-  <img src="./assets/hero.png" alt="dsh-webchat-bridge-plus illustration: switching between web chat and work, and importing conversation history" width="100%">
-</p>
-
-<p align="center">
   <a href="https://github.com/tony92921/dsh-webchat-bridge-plus/releases/latest">Download the latest version</a> ·
   <a href="#installation">Installation</a> ·
   <a href="./docs/COMPATIBILITY.md">Compatibility</a> ·
   <a href="./LICENSE">MIT License</a>
 </p>
 
-> The banner is a feature illustration. This is an independent community plugin targeting **DeepSeek Harness Desktop 0.2.1-rc.3**.
+> This is an independent community plugin targeting **DeepSeek Harness Desktop 0.2.1-rc.3**.
 
-Actual UI screenshot: the chat area, the web conversation sidebar, and the "Convert to work" control.
+Actual UI: the chat area, the web conversation sidebar, and the "Convert to work" control.
 
 <p align="center">
   <img src="./assets/screenshot-chat.png" alt="dsh-webchat-bridge-plus actual UI: chat area, web conversation list, and Convert to work button" width="100%">
+</p>
+
+Review the current web conversation before importing: pick a target workspace and mode, and drop individual messages you do not need.
+
+<p align="center">
+  <img src="./assets/screenshot-import-dialog.png" alt="Review current web conversation: target workspace, import mode, and message preview" width="720">
 </p>
 
 ## From chat to work
