@@ -22,7 +22,7 @@ import {
 import { webHistoryScript } from './deepseek-history-reader'
 import { webDeleteScript, type ToggleHints } from './deepseek-delete-reader'
 import { WebHistoryMonitor, type WebHistoryPort } from './web-history-monitor'
-import { validateWebHistory, type WebHistoryPage, webConversationUrl } from '../shared/web-history'
+import { validateWebHistory, WEB_HISTORY_LIMITS, type WebHistoryPage, webConversationUrl } from '../shared/web-history'
 import { acceptedUrl, DEEPSEEK_WEB_URL } from '../shared/browser-protocol'
 import { createNativeGuest, type GuestPhase, type NativeGuest } from './native-guest'
 
@@ -187,6 +187,9 @@ const PIN_CODES = [
 const DELETE_TIMINGS = {
   settleAttempts: 12, settleDelay: 250, maxCandidates: 40,
   rowSearchMs: 240000, rowWaitMs: 4500, rowPollMs: 200, quietLoadRounds: 2,
+  // One scroll round performs the same number of reach gestures as the history
+  // reader's explicit "load more" (the function the sidebar auto-load uses).
+  reachRounds: WEB_HISTORY_LIMITS.reachRounds,
 } as const
 
 /**

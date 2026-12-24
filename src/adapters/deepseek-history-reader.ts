@@ -1,6 +1,7 @@
 /** Version-gated sidebar metadata, read exclusively from the official guest DOM. */
 import { WEB_HISTORY_LIMITS } from '../shared/web-history'
 import type { ToggleHints } from './deepseek-delete-reader'
+import { advanceWebsiteList } from './deepseek-list-scroll'
 
 interface HistoryOptions {
   script: string
@@ -22,6 +23,13 @@ interface HistoryOptions {
   maxGroup: number
   /** How many times one "load more" may re-reach the end of a growing list. */
   reachRounds: number
+  /**
+   * The shared list-scroll gesture, attached to the payload by `webHistoryScript`
+   * because functions do not survive JSON. It is the same function the row-action
+   * reader uses, so the sidebar's automatic "load more" and the delete path that
+   * scrolls back to an old row cannot drift apart.
+   */
+  advanceList: (root: HTMLElement, reachRounds: number) => void
   /** How long one "load more" waits for the website's own batch to arrive. */
   settleAttempts: number
   settleDelay: number
@@ -52,45 +60,11 @@ function readSidebar(options: HistoryOptions): unknown {
 
   /** The conversation-list container the website renders for its sidebar. */
   const roots = (): HTMLElement[] => Array.from(document.querySelectorAll<HTMLElement>('._6d215eb'))
-  /**
-   * The element that actually scrolls the list.
-   *
-   * The list container is not always the scroller — the website may wrap it — and
-   * scrolling the wrong element is indistinguishable from "the site ignored us".
-   * The deepest descendant with real overflow wins; the container is the fallback.
-   */
-  const deepestScroller = (root: HTMLElement): HTMLElement => {
-    let best = root
-    let room = root.scrollHeight - root.clientHeight
-    for (const node of Array.from(root.querySelectorAll<HTMLElement>('*'))) {
-      const inner = node.scrollHeight - node.clientHeight
-      if (node.clientHeight > 0 && inner > room + 8) { best = node; room = inner }
-    }
-    return best
-  }
   /** True when the element occupies layout, i.e. is actually on screen. */
   const shown = (element: Element): boolean => element.getClientRects().length > 0
 
-  /**
-   * Scroll the list to its end so the website fetches the next batch.
-   *
-   * The site only asks for more on a scroll that *changes* position, so when the
-   * list is already at the end a small step back is needed first.
-   */
-  const reachBottom = (root: HTMLElement): void => {
-    const box = deepestScroller(root)
-    for (let round = 0; round < options.reachRounds; round++) {
-      const room = box.scrollHeight - box.scrollTop - box.clientHeight
-      if (room < 8) {
-        // Already at the end: step back first, because the site only asks for the
-        // next batch on a scroll event that actually changes position.
-        box.scrollTop = Math.max(0, box.scrollTop - 400)
-        box.dispatchEvent(new Event('scroll'))
-      }
-      box.scrollTop = box.scrollHeight
-      box.dispatchEvent(new Event('scroll'))
-    }
-  }
+  /** Scroll the list to its end so the website fetches the next batch. */
+  const reachBottom = (root: HTMLElement): void => { options.advanceList(root, options.reachRounds) }
   /**
    * The section a row sits in, as the webpage itself printed it.
    *
@@ -643,14 +617,16 @@ function readSidebar(options: HistoryOptions): unknown {
  * @returns source to evaluate inside the guest page.
  */
 export function webHistoryScript(more = false, expand = false, hints?: ToggleHints): string {
-  const payload: Record<string, unknown> = {
+  const payload: Record<string, unknown> & { advanceList: (root: HTMLElement, reachRounds: number) => void } = {
     script: 'main.6fca03582d.js', more, expand,
     maxItems: WEB_HISTORY_LIMITS.items, maxBytes: WEB_HISTORY_LIMITS.bytes, maxTitle: WEB_HISTORY_LIMITS.title,
     maxGroup: WEB_HISTORY_LIMITS.group,
     reachRounds: WEB_HISTORY_LIMITS.reachRounds, settleAttempts: WEB_HISTORY_LIMITS.settleAttempts,
     settleDelay: WEB_HISTORY_LIMITS.settleDelay,
+    // Dropped by JSON.stringify and attached again below as real code.
+    advanceList: advanceWebsiteList,
   }
   // Only sent when there is something to send, so an absent hint stays absent.
   if (hints !== undefined && Object.keys(hints).length > 0) payload.hints = hints
-  return '(' + readSidebar.toString() + ')(' + JSON.stringify(payload) + ')'
+  return '(() => { const options = ' + JSON.stringify(payload) + '; options.advanceList = ' + advanceWebsiteList.toString() + '; return (' + readSidebar.toString() + ')(options) })()'
 }

@@ -12,6 +12,8 @@
  * @module dsh-webchat-bridge-plus/adapters/deepseek-delete-reader
  */
 
+import { advanceWebsiteList } from './deepseek-list-scroll'
+
 /** Options handed to the in-page function. */
 export interface DeleteOptions {
   /** The conversation route to delete, exactly as the sidebar rendered it. */
@@ -48,6 +50,19 @@ export interface DeleteOptions {
   rowPollMs: number
   /** How many empty waits in a row mean the site has no older rows to offer. */
   quietLoadRounds: number
+  /**
+   * How many reach gestures one scroll round performs. The same value the
+   * history reader's explicit "load more" uses.
+   */
+  reachRounds: number
+  /**
+   * The shared list-scroll gesture, attached to the payload by `webDeleteScript`
+   * because functions do not survive JSON. This is deliberately the *same*
+   * function the history reader embeds: the sidebar's bottom-reach auto-load is
+   * the proven way to make the site deliver its next batch, so the delete path
+   * must not run a second, separate scrolling implementation.
+   */
+  advanceList: (root: HTMLElement, reachRounds: number) => void
   /** Where the toggle was found last time, when the caller has that. */
   hints?: ToggleHints
 }
@@ -841,10 +856,12 @@ function deleteConversation(options: DeleteOptions): unknown {
    * Refusing straight away used to report "row not found" for every conversation
    * older than that first batch.
    *
-   * This does what the reader would do: scroll to the end so the site fetches the
-   * next batch, wait for the rows to arrive, and repeat until the row appears or
-   * the list stops growing. It is bounded both by the caller's time budget and by
-   * consecutive quiet rounds, so a list that simply ends returns promptly.
+   * The scroll itself is `options.advanceList` — the very same function the
+   * history reader uses for an explicit "load more" when the sidebar reaches its
+   * bottom — so this loop adds only waiting and giving up to the already-proven
+   * gesture. It scrolls, waits for the site to append the next batch, repeats
+   * until the row appears or the list stops growing, bounded by the caller's time
+   * budget and by consecutive quiet rounds.
    * @returns the row once the site has rendered it, or `undefined` when the list
    * stopped producing rows without it.
    */
@@ -852,31 +869,10 @@ function deleteConversation(options: DeleteOptions): unknown {
     const deadline = Date.now() + options.rowSearchMs
     const countRows = (): number => root.querySelectorAll('a._546d736').length
     let rows = countRows()
-    /**
-     * The element that actually scrolls the list: the container is not always the
-     * scroller. Same measured rule as the history reader.
-     */
-    const scroller = (): HTMLElement => {
-      let best = root
-      let room = root.scrollHeight - root.clientHeight
-      for (const node of Array.from(root.querySelectorAll<HTMLElement>('*'))) {
-        const inner = node.scrollHeight - node.clientHeight
-        if (node.clientHeight > 0 && inner > room + 8) { best = node; room = inner }
-      }
-      return best
-    }
     let quietRounds = 0
     while (Date.now() < deadline) {
-      const box = scroller()
-      const room = box.scrollHeight - box.scrollTop - box.clientHeight
-      if (room < 8) {
-        // The site asks for more on a scroll *transition* towards the end. A list
-        // already at the end is stepped back first, so the reach is a real move.
-        box.scrollTop = Math.max(0, box.scrollTop - 400)
-        box.dispatchEvent(new Event('scroll'))
-      }
-      box.scrollTop = box.scrollHeight
-      box.dispatchEvent(new Event('scroll'))
+      // Same gesture as the sidebar reaching the bottom / pressing "load more".
+      options.advanceList(root, options.reachRounds)
 
       const waitUntil = Math.min(deadline, Date.now() + options.rowWaitMs)
       let grew = false
@@ -1562,6 +1558,7 @@ export function webDeleteScript(
     rowWaitMs: number
     rowPollMs: number
     quietLoadRounds: number
+    reachRounds: number
   },
   hints?: ToggleHints,
   action: 'delete' | 'pin' | 'unpin' = 'delete',
@@ -1569,9 +1566,12 @@ export function webDeleteScript(
   const payload: DeleteOptions & Record<string, unknown> = {
     url, action, settleAttempts: limits.settleAttempts, settleDelay: limits.settleDelay, maxCandidates: limits.maxCandidates,
     rowSearchMs: limits.rowSearchMs, rowWaitMs: limits.rowWaitMs, rowPollMs: limits.rowPollMs, quietLoadRounds: limits.quietLoadRounds,
+    reachRounds: limits.reachRounds,
+    // Dropped by JSON.stringify and attached again below as real code.
+    advanceList: advanceWebsiteList,
   }
   // Only sent when there is something to send: an absent key is an absent hint, and
   // `exactOptionalPropertyTypes` would otherwise object to an explicit `undefined`.
   if (hints !== undefined && Object.keys(hints).length > 0) payload.hints = hints
-  return '(' + deleteConversation.toString() + ')(' + JSON.stringify(payload) + ')'
+  return '(() => { const options = ' + JSON.stringify(payload) + '; options.advanceList = ' + advanceWebsiteList.toString() + '; return (' + deleteConversation.toString() + ')(options) })()'
 }

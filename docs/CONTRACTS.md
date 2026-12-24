@@ -536,11 +536,12 @@ interface ArchiveRepository {
 
 修法（删除、置顶、取消置顶共用的行读取器）：
 
-- 第一次 `locateRow()` 找不到时，调用 `locateRowThroughMore()`：找到列表里真正溢出的最深滚动容器，滚到末尾（若已在末尾先回退 400px，因为网站只在真实的滚动过渡上取下一批），然后轮询等待目标锚点出现或 `countRows()` 增长；增长后再次滚到底，直到找到目标或列表不再增长。
+- **滚动只有一份实现**：新增 `src/adapters/deepseek-list-scroll.ts` 的 `advanceWebsiteList(root, reachRounds)`。历史读取器的 `reachBottom`（侧栏滚到底自动加载更多、以及列表末尾「加载更多」按钮最终调用的就是它）改为委托给这个函数；删除/置顶读取器的 `locateRowThroughMore()` 也调用它。两个 guest 脚本都由 `webHistoryScript` / `webDeleteScript` 通过 `options.advanceList` 注入同一份函数源码，而不是各写一套循环。
+- 第一次 `locateRow()` 找不到时，调用 `locateRowThroughMore()`：每一轮先执行共享的 `options.advanceList(root, options.reachRounds)`（找到列表里真正溢出的最深滚动容器，滚到末尾；若已在末尾先回退 400px，因为网站只在真实的滚动过渡上取下一批），然后轮询等待目标锚点出现或 `countRows()` 增长；增长后再次执行同一手势，直到找到目标或列表不再增长。
 - 有限度：连续 `quietLoadRounds`（2）轮、每轮 `rowWaitMs`（4500ms）都没有新行就结束；脚本总预算 `rowSearchMs`（240000ms）。行操作总超时 `DELETE_TIMEOUT_MS` 从 45s 提高到 300s，guest 传输超时再多给 5s，避免长但仍在推进的列表被中途取消。
 - 找到行后先 `scrollIntoView({ block: 'center' })` 把目标行放进视口，再驱动它的悬停按钮/菜单（菜单定位依赖行的测量框）。第一批内能找到的近期会话走原路径，不做额外滚动。
 - 错误码不变：只有把列表翻到不再增长仍找不到，才返回 `WEB_DELETE_ROW_NOT_FOUND` / `WEB_PIN_ROW_NOT_FOUND` / `WEB_UNPIN_ROW_NOT_FOUND`。
-- 回归测试：`tests/delete-old-row.test.ts` 5 个（查找顺序、滚动轮询算法在模拟分页侧栏上第二批找到目标、列表结束时及时放弃、时间预算进入 guest payload）；`tests/desktop-web-carrier.test.ts` 新增 1 个确认预算随脚本传给 guest。合成测试通过；真实网站的极旧会话删除仍待实机验收。
+- 回归测试：`tests/delete-old-row.test.ts` 6 个（查找顺序、历史脚本与删除脚本内嵌的是同一个共享滚动函数、等待轮询在模拟分页侧栏上第二批找到目标、列表结束时及时放弃、时间预算进入 guest payload）；`tests/desktop-web-carrier.test.ts` 新增 1 个确认预算随脚本传给 guest。合成测试通过；真实网站的极旧会话删除仍待实机验收。
 
 **连续删除排队执行，不再吞掉第二次删除（1.1.12）**
 

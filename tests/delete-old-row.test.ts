@@ -18,6 +18,8 @@ import vm from 'node:vm'
 import ts from 'typescript'
 import { describe, expect, it } from 'vitest'
 import { webDeleteScript } from '../src/adapters/deepseek-delete-reader'
+import { webHistoryScript } from '../src/adapters/deepseek-history-reader'
+import { advanceWebsiteList } from '../src/adapters/deepseek-list-scroll'
 
 const SOURCE = readFileSync(new URL('../src/adapters/deepseek-delete-reader.ts', import.meta.url), 'utf8')
 
@@ -40,6 +42,7 @@ function functionSource(name: string): string {
 const TIMINGS = {
   settleAttempts: 12, settleDelay: 250, maxCandidates: 40,
   rowSearchMs: 5000, rowWaitMs: 1000, rowPollMs: 100, quietLoadRounds: 2,
+  reachRounds: 4,
 }
 
 /** A simulated sidebar: rows arrive a few polls after a scroll reaches the end. */
@@ -107,7 +110,7 @@ function sidebarSimulation(targetAfterBatches: number | undefined) {
   return {
     input: {
       root,
-      options: TIMINGS,
+      options: { ...TIMINGS, advanceList: advanceWebsiteList },
       pause,
       locateRow,
     },
@@ -145,15 +148,21 @@ describe('deleting a conversation older than the rendered batch', () => {
     expect(refusal).toBeGreaterThan(loadMore)
   })
 
-  it('scrolls the overflowing list to its end and waits for the row or a growing count', () => {
+  it('waits for the row or a growing count around the shared scroll gesture', () => {
     const helper = functionSource('locateRowThroughMore')
-    expect(helper).toContain('const inner = node.scrollHeight - node.clientHeight')
-    expect(helper).toContain('inner > room + 8')
-    expect(helper).toContain('box.scrollTop - 400')
-    expect(helper).toContain("box.dispatchEvent(new Event('scroll'))")
+    expect(helper).toContain('options.advanceList(root, options.reachRounds)')
     expect(helper).toContain('if (now > rows)')
     expect(helper).toContain('quietRounds >= options.quietLoadRounds')
     expect(helper).toContain('Date.now() < deadline')
+  })
+
+  it('uses the very same scroll function as the sidebar auto-load / load-more path', () => {
+    // Both guest scripts embed the one shared implementation, not copies of it.
+    const shared = advanceWebsiteList.toString()
+    expect(shared).toContain('box.scrollTop - 400')
+    expect(shared).toMatch(/box\.dispatchEvent\(new Event\(['"]scroll['"]\)\)/)
+    expect(webHistoryScript(true, true)).toContain(shared)
+    expect(webDeleteScript('https://chat.deepseek.com/a/chat/s/target', TIMINGS)).toContain(shared)
   })
 
   it('carries the row-search budget and polling timings into the guest payload', () => {
@@ -162,6 +171,7 @@ describe('deleting a conversation older than the rendered batch', () => {
     expect(script).toContain('"rowWaitMs":1000')
     expect(script).toContain('"rowPollMs":100')
     expect(script).toContain('"quietLoadRounds":2')
+    expect(script).toContain('"reachRounds":4')
   })
 
   it('scrolls batch by batch until the old row is rendered', async () => {
