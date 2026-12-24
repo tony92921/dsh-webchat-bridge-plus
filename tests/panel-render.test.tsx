@@ -27,7 +27,9 @@ import { createPendingWebCarrier } from '../src/adapters/pending-web-carrier'
 import { createPendingWorkImporter } from '../src/adapters/pending-work-importer'
 import { ChatBridgePanel, type ChatBridgePanelProps } from '../src/client/components/ChatBridgePanel'
 import { en } from '../src/client/locales/en'
+import { zh } from '../src/client/locales/zh'
 import { ChatBridgeController } from '../src/client/state/controller'
+import { BRIDGE_BUILD } from '../src/shared/import-diagnostics'
 import type { ArchiveRepository } from '../src/shared/contracts'
 import { ok, type Result } from '../src/shared/errors'
 import { MemoryArchiveRepository } from '../src/storage/memory-repository'
@@ -95,6 +97,13 @@ function renderPanel(controller: ChatBridgeController): string {
 }
 
 describe('ChatBridgePanel', () => {
+  it('shows the build version in the header badge instead of a hardcoded label', () => {
+    expect(en['panel.versionBadge']).toBe('v{version}')
+    expect(zh['panel.versionBadge']).toBe('v{version}')
+    const html = renderPanel(makeController())
+    expect(html).toContain(`class="dshcb-badge">v${BRIDGE_BUILD}<`)
+  })
+
   it('reserves a seat for the resident switch and keeps archives out of the web canvas', () => {
     const html = renderPanel(makeController())
     expect(html).toContain('Chat area')

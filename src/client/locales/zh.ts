@@ -110,7 +110,7 @@ export const zh: Record<DshChatBridgeLocaleKey, string> = {
 
   // 面板标题。
   'panel.title': '聊天区',
-  'panel.basicBadge': 'v1.0.0',
+  'panel.versionBadge': 'v{version}',
 
   // 模式切换。
   'mode.group': '聊天或工作',

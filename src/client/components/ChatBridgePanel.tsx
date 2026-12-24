@@ -13,6 +13,7 @@
 
 import { useEffect, useId, useState, type ReactNode } from 'react'
 import type { ChatSnapshot } from '../../shared/contracts'
+import { BRIDGE_BUILD } from '../../shared/import-diagnostics'
 import type { PresentedWebCarrier } from '../../adapters/desktop-web-carrier'
 import type { ArchiveError } from '../../shared/errors'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
@@ -80,7 +81,7 @@ export function ChatBridgePanel({ t, controller, carrier }: ChatBridgePanelProps
       <header className="dshcb-header">
         <div className="dshcb-header-lead">
           <h2 className="dshcb-title" id={headingId}>{t('panel.title')}</h2>
-          <span className="dshcb-badge">{t('panel.basicBadge')}</span>
+          <span className="dshcb-badge">{t('panel.versionBadge', { version: BRIDGE_BUILD })}</span>
         </div>
         {carrier === undefined ? null : <WebChatActions t={t} carrier={carrier}
           captureDisabled={state.capture !== undefined || state.draft !== undefined || state.work !== undefined || state.transferSettings !== undefined}

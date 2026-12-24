@@ -112,7 +112,7 @@ export const en = {
 
   // Panel header.
   'panel.title': 'Chat area',
-  'panel.basicBadge': 'v1.0.0',
+  'panel.versionBadge': 'v{version}',
 
   // Mode switch.
   'mode.group': 'Chat or work',
