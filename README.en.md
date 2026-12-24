@@ -20,6 +20,12 @@
 
 > The banner is a feature illustration. This is an independent community plugin targeting **DeepSeek Harness Desktop 0.2.1-rc.3**.
 
+Actual UI screenshot: the chat area, the web conversation sidebar, and the "Convert to work" control.
+
+<p align="center">
+  <img src="./assets/screenshot-chat.png" alt="dsh-webchat-bridge-plus actual UI: chat area, web conversation list, and Convert to work button" width="100%">
+</p>
+
 ## From chat to work
 
 Discuss an idea, analyze a problem, or plan a solution in DeepSeek web chat. Then import the current conversation into a workspace to continue working on the project.

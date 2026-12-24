@@ -20,6 +20,12 @@
 
 > 上图是功能介绍插画。插件是独立社区项目，适用于官方 **DeepSeek Harness Desktop 0.2.1-rc.3**。
 
+实际界面截图：聊天区、网页会话侧栏以及「转为工作」入口。
+
+<p align="center">
+  <img src="./assets/screenshot-chat.png" alt="dsh-webchat-bridge-plus 实际界面：聊天区、网页会话列表与转为工作按钮" width="100%">
+</p>
+
 ## 从聊天到工作
 
 你可以先在 DeepSeek 网页端讨论需求、分析问题、整理方案，然后把当前聊天导入工作区，继续处理项目。
