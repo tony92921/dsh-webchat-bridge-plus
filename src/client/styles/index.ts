@@ -522,6 +522,8 @@ export const PLUGIN_STYLES = `
 .dshcb-web-region-row:hover { background: var(--dsw-alias-interactive-bg-hover, #ececf0); }
 .dshcb-web-region-row:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary, #4d6bfe); outline-offset: -1px; }
 .dshcb-web-region-row[aria-current='page'] { background: var(--dsw-alias-interactive-bg-selected, #e8ecff); color: var(--dsw-alias-label-primary, #1b1b1f); font-weight: 500; }
+/* The host defines no --dsw-alias-interactive-bg-selected token, so the light lavender fallback above was used in both themes. In dark mode the text is near-white, leaving it unreadable on that lavender. Match the official website's dark selected row instead: the neutral dark-gray pill sampled from it (#353638) with the theme's light primary label. */
+body[data-ds-dark-theme] .dshcb-web-region-row[aria-current='page'] { background: #353638; color: var(--dsw-alias-label-primary, #f5f5f5); }
 /* The single "more" control sits at the end of the list rather than in a toolbar
    strip below it: two stacked buttons read as duplicates, and the end of the
    list is where a reader looks. Scrolling into it also triggers the same request. */

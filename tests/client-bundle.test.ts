@@ -330,4 +330,27 @@ describe('apply() through public slots', () => {
     const box = (style?.textContent ?? '').split('\n').find(line => line.includes('.dshcb-web-region {'))
     expect(box).toContain('flex: 1 1 0')
   })
+
+  it('uses the website dark selected-row color instead of light lavender in dark mode', async () => {
+    // The host has no --dsw-alias-interactive-bg-selected token, so the light
+    // fallback applied in both themes; with near-white dark-mode text that made
+    // the current conversation unreadable. The dark override mirrors the
+    // official website's selected row (#353638 sampled from its screenshot).
+    const [registration] = loadBundle()
+    if (registration === undefined) throw new Error('bundle did not register')
+    const exports = materialize(registration)
+    const { ctx } = makeContext()
+    await (exports.apply as (context: unknown) => Promise<void>)(ctx)
+
+    const style = currentDocument().head.children[0]
+    const rules = (style?.textContent ?? '').split('\n').map(line => line.trim())
+    const darkRule = rules.find(line => line.startsWith("body[data-ds-dark-theme] .dshcb-web-region-row[aria-current='page']"))
+    expect(darkRule).toBeDefined()
+    expect(darkRule).toContain('background: #353638')
+    expect(darkRule).toContain('color: var(--dsw-alias-label-primary, #f5f5f5)')
+    expect(darkRule).not.toContain('#e8ecff')
+    // Light mode keeps the existing lavender selection with its dark label.
+    const lightRule = rules.find(line => line.startsWith(".dshcb-web-region-row[aria-current='page']"))
+    expect(lightRule).toContain('#e8ecff')
+  })
 })

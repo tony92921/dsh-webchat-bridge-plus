@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.14 - readable selected web conversation in the dark theme (2026-12-25)
+
+- A reader reported that in DSH's dark theme the currently open web conversation in the sidebar was unreadable: its row showed near-white text on a pale lavender pill. The selected-row rule used `var(--dsw-alias-interactive-bg-selected, #e8ecff)`, but the host defines no such alias token, so the light fallback was used in both themes; dark mode's primary label is near-white.
+  - The dark-theme selected row now uses the same neutral dark-gray fill as the official website's own dark sidebar (#353638, sampled from the reader's reference screenshot) with the host's light primary label. Light mode keeps the existing lavender selection.
+  - Scoped as `body[data-ds-dark-theme] .dshcb-web-region-row[aria-current='page']`, which follows the host's resolved theme even when the app is set to follow the system.
+  - `tests/client-bundle.test.ts` pins the dark override (background and label) and that light mode keeps `#e8ecff`.
+
 ## 1.1.13 - very old rows can be deleted again; the header badge follows the build (2026-12-24)
 
 - A reader reported that deleting a very old web conversation from the DSH sidebar showed "网页列表里找不到这条对话了，可能已被删除；点一次刷新即可同步。" even though the conversation was still there and the panel listed it.
