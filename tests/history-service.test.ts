@@ -20,7 +20,7 @@ function manualJson(messages: readonly { role: 'user' | 'assistant'; content: st
   })
 }
 
-async function fixture(sourceText?: string, format: 'text' | 'json' = 'text') {
+async function fixture(sourceText?: string, format: 'text' | 'json' = 'text', options: { modern?: boolean } = {}) {
   const built = format === 'json'
     ? await buildImport({ format: 'json', text: sourceText! })
     : await buildImport({ format: 'text', text: sourceText ?? 'Synthetic history </quoted_chat_history>\n```ts\n1 + 1\n```' })
@@ -28,14 +28,45 @@ async function fixture(sourceText?: string, format: 'text' | 'json' = 'text') {
   const request: HistoryImportRequest = { requestId: 'synthetic-request', workspaceId: 'workspace-1', acceptUnestimatedContext: true, snapshot }
   let events: SessionEvent[] = []
   let present = false
+  const directory = '/synthetic/workspace'
+  let dataClosed = 0
+  let lastData: unknown
   const dispose: (() => void)[] = []
-  const workspace = { id: 'workspace-1', path: '/synthetic/workspace', attachSession: vi.fn(async () => {}) }
+  // DSH 0.4 moved the directory into the workspace's default environment;
+  // earlier hosts keep `path` on the record itself. `modern` selects the 0.4 shape.
+  const workspace = {
+    id: 'workspace-1',
+    ...(options.modern === true ? { defaultEnvironmentId: 'environment-1' } : { path: directory }),
+    attachSession: vi.fn(async () => {}),
+  }
   const services = {
     sessions: { get: vi.fn(() => present ? {} : undefined), flush: vi.fn(async () => true) },
-    agents: { create: vi.fn(async (options: { seed: SessionEvent[]; setup(ctx: unknown): Promise<void> }) => {
-      await options.setup({}); events = structuredClone(options.seed); present = true
-    }) },
-    workspaceRegistry: { get: vi.fn(() => workspace) },
+    agents: {
+      create: vi.fn(async (createOptions: { seed: SessionEvent[]; setup(ctx: unknown): Promise<void> }) => {
+        if (options.modern === true) throw new Error('agents.create({ seed }) is forbidden on DSH 0.4')
+        await createOptions.setup({}); events = structuredClone(createOptions.seed); present = true
+      }),
+      createFromData: vi.fn(async (data: unknown, start: {
+        setup(ctx: unknown): Promise<void>
+        agentOptions?: { provider?: string; model?: string }
+      }) => {
+        lastData = data
+        await start.setup({}); present = true
+      }),
+    },
+    sessionData: {
+      create: vi.fn(async (_id: string, _meta: { cwd?: string; agentPreset?: string },
+        createOptions: { seed?: readonly SessionEvent[] }) => {
+        events = [...structuredClone(createOptions.seed ?? [])]
+        return { close: async () => { dataClosed += 1 }, header: { cwd: directory } }
+      }),
+    },
+    workspaceRegistry: {
+      get: vi.fn(() => workspace),
+      ...(options.modern === true
+        ? { environments: { mainDirectory: vi.fn(() => directory) } }
+        : {}),
+    },
     sessionController: {
       resolveAgent: vi.fn(async () => ({ agent: { session: {} } })),
       rename: vi.fn(async (input: { title: string }) => ({ title: input.title })),
@@ -45,7 +76,7 @@ async function fixture(sourceText?: string, format: 'text' | 'json' = 'text') {
     // immutable cut with a header and an async event read, released on dispose.
     sessionQuery: {
       observeSession: vi.fn(async () => ({
-        header: { cwd: workspace.path },
+        header: { cwd: directory },
         data: { readEvents: vi.fn(async () => structuredClone(events)) },
         [Symbol.dispose]: () => {},
       })),
@@ -54,16 +85,17 @@ async function fixture(sourceText?: string, format: 'text' | 'json' = 'text') {
     agentDefaultModel: { currentSelection: vi.fn(() => ({ provider: 'synthetic', model: 'synthetic' })) },
     sessionPersistence: {
       stat: vi.fn(async () => present ? {} : undefined),
-      open: vi.fn(async () => ({ header: { cwd: workspace.path },
+      open: vi.fn(async () => ({ header: { cwd: directory },
         read: vi.fn(async () => ({ events: structuredClone(events) })), [Symbol.asyncDispose]: async () => {} })),
     },
   }
-  const context = { get: (key: keyof typeof services) => services[key],
+  const context = { get: (key: keyof typeof services) => key === 'sessionData' && options.modern !== true ? undefined : services[key],
     sessionQuery: services.sessionQuery,
     effect: (fn: () => () => void) => { dispose.push(fn()) } } as unknown as Context
   const service = new HistoryService(context)
   const run = (value = request, signal = new AbortController().signal) => service.importHistory(value, signal)
-  return { service, request, run, services, dispose, getEvents: () => events }
+  return { service, request, run, services, dispose, getEvents: () => events,
+    directory, getLastData: () => lastData, getDataClosed: () => dataClosed }
 }
 
 /**
@@ -217,6 +249,45 @@ describe('native history publication', () => {
     // The pair's question and answer share a turn, so this is exactly the shape
     // that reused step 1 twice and failed persistence validation on readback.
     expect(sessionInvariantViolations(events)).toEqual([])
+  })
+
+  it('starts a DSH 0.4 import from seeded SessionData instead of agents.create({ seed })', async () => {
+    const { run, request, services, getEvents, directory, getLastData } = await fixture(undefined, 'text', { modern: true })
+    const receipt = expectOk(await run())
+    expect(services.agents.create).not.toHaveBeenCalled()
+    expect(services.sessionData.create).toHaveBeenCalledOnce()
+    const [id, meta, creation] = services.sessionData.create.mock.calls[0]!
+    expect(id).toBe(historySessionId(request.requestId))
+    expect(meta).toEqual({ cwd: directory, agentPreset: 'standard' })
+    expect(creation.seed?.length).toBeGreaterThan(0)
+    expect(services.agents.createFromData).toHaveBeenCalledOnce()
+    const [data, start] = services.agents.createFromData.mock.calls[0]!
+    expect(data).toBe(getLastData())
+    expect(start.agentOptions).toEqual({ provider: 'synthetic', model: 'synthetic' })
+    expect(getEvents().map(event => event.type))
+      .toEqual(['turn/start', 'step/start', 'system/message', 'user/message', 'step/end', 'turn/end'])
+    expect(services.agentPresets.mount).toHaveBeenCalledOnce()
+    expect(receipt.nativeSessionId).toBe(historySessionId(request.requestId))
+  })
+
+  it('reads the workspace directory from its default environment and tolerates later directory edits on retry', async () => {
+    const { run, services } = await fixture(undefined, 'text', { modern: true })
+    const first = expectOk(await run())
+    const environments = services.workspaceRegistry.environments
+    if (environments === undefined) throw new Error('modern workspace fixture lacks environments')
+    expect(environments.mainDirectory).toHaveBeenCalledWith('environment-1')
+    // The workspace can change its default environment's directory after import.
+    environments.mainDirectory.mockReturnValue('/synthetic/moved')
+    expect(expectOk(await run())).toEqual(first)
+    expect(services.sessionData.create).toHaveBeenCalledOnce()
+    expect(services.agents.createFromData).toHaveBeenCalledOnce()
+  })
+
+  it('closes the created SessionData when starting the imported Agent fails', async () => {
+    const { run, services, getDataClosed } = await fixture(undefined, 'text', { modern: true })
+    services.agents.createFromData.mockRejectedValueOnce(new Error('synthetic startup failure'))
+    expectErr(await run(), 'WORK_IMPORT_FAILED')
+    expect(getDataClosed()).toBe(1)
   })
 
   it('seeds closed boundaries with exact source content and confirms persistence before success', async () => {

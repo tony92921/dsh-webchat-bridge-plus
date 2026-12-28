@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.2.0 - works on DeepSeek Harness 0.4.0-rc.1 (2026-12-28)
+
+- DSH 0.4.0-rc.1 rejected 1.1.14 before loading it: `engines.dsh` ended at `<0.4.0-0`. Widened to `>=0.2.1-rc.3 <0.5.0-0` **after** migrating the surfaces 0.4 changed; it is not a version-exemption bump.
+  - **Workspace directory moved into the environment**: DSH 0.4 removed `Workspace.path`; the main directory is `workspaceRegistry.environments.mainDirectory(workspace.defaultEnvironmentId)`. The host now reads it there and keeps `workspace.path` only as the fallback for older hosts. An existing import is recognised by its receipt identity instead of comparing its stored `cwd` with the workspace's *current* directory, because a 0.4 environment's directories can be edited after import; readback compares against the `cwd` the import actually holds.
+  - **Seeded sessions must go through `createFromData`**: DSH 0.4's `agents.create()` rejects a non-empty `seed` with `AGENT_INVALID_OPTIONS`. The host now creates writable, seeded data with `ctx.sessionData.create(sessionId, { cwd, agentPreset }, { seed, signal })` and starts it with `agents.createFromData(data, { agentOptions, setup, signal })`; created data is closed if startup fails. `agents.create({ seed })` remains only as the fallback for hosts that expose no `sessionData` service.
+  - **Type entries**: `MessageSourceMap` is now declared on `@deepseek-ai/dsh-llm/types` (DSH 0.4 alpha.3 moved the map there). Development dependencies and the lockfile move to the 0.4.0-rc.1 packages and Cordis 4.3.0; `dsh-session-data`, `dsh-session-query` and `dsh-session-title` type packages were added where the host code consumes those services. The `typert-protocol` peer accepts both 0.3 and 0.4.
+  - **Cordis associated key**: the client looks up its Remote namespace with `remote:<namespace>` first (Cordis 4.3 / DSH 0.4), falling back to the old dotted key for older hosts.
+  - **Diagnostics**: `HISTORY_HOST_SERVICES` includes `sessionData`, and closed fault names cover `SESSION_DATA_SERVICE_UNAVAILABLE`, `SESSION_DATA_CORRUPT` and `AGENT_INVALID_OPTIONS`.
+  - **Tests**: `tests/history-service.test.ts` 12 → 15. New cases pin the 0.4 path (`sessionData.create` + `agents.createFromData`, never `agents.create({ seed })`), reading the directory from the default environment plus a retry after that directory was moved, and closing created SessionData when Agent startup fails. The existing 12 cases continue to exercise the legacy fallback. `npm run verify` green: 480 tests across 30 files. Typecheck passes against the real 0.4.0-rc.1 type packages; live Desktop import and UI smoke test still require a restart on the new build.
+
 ## 1.1.14 - readable selected web conversation in the dark theme (2026-12-25)
 
 - A reader reported that in DSH's dark theme the currently open web conversation in the sidebar was unreadable: its row showed near-white text on a pale lavender pill. The selected-row rule used `var(--dsw-alias-interactive-bg-selected, #e8ecff)`, but the host defines no such alias token, so the light fallback was used in both themes; dark mode's primary label is near-white.

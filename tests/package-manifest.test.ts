@@ -58,14 +58,13 @@ describe('package identity', () => {
     // loader refuses a bundle whose requirement the running DSH does not satisfy,
     // and the refusal is invisible in the UI — the plugin is simply not there.
     //
-    // The upper bound is the contract that the lower one cannot express. 0.2.x and
-    // 0.3.x are *both* inside this range on purpose: the source is compiled and
-    // tested against 0.3.0-rc.1 types, and the surfaces it uses (public slots,
-    // locale, the session/workspace controllers, the Remote protocol) kept their
-    // shape across that step, so one artifact genuinely serves both lines. Opening
-    // the bound to 0.4 is a claim about a contract nobody has compiled against
-    // yet, which is the mistake this assertion exists to catch.
-    expect(MANIFEST.engines?.dsh).toBe('>=0.2.1-rc.3 <0.4.0-0')
+    // The upper bound is the contract that the lower one cannot express. 0.2.x,
+    // 0.3.x and 0.4.x are inside this range on purpose: the host code carries
+    // explicit fallbacks for the pre-0.4 workspace/session APIs, and the 1.2.0
+    // source is compiled and tested against the real 0.4.0-rc.1 packages (the
+    // environment-owned workspace directory, sessionData + agents.createFromData,
+    // and the colon-form Cordis associated Remote key).
+    expect(MANIFEST.engines?.dsh).toBe('>=0.2.1-rc.3 <0.5.0-0')
     expect(MANIFEST.engines?.dsh).not.toMatch(/^\d+\.\d+\.\d+/)
   })
 

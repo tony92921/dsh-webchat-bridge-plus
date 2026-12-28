@@ -7,12 +7,15 @@ import type {} from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-agent-default-model'
 import type {} from '@deepseek-ai/dsh-agent-preset-registry'
 import type {} from '@deepseek-ai/dsh-api-session-controller'
+import type { SessionData, SessionDataService } from '@deepseek-ai/dsh-session-data'
 import type {} from '@deepseek-ai/dsh-session-persistence'
+import type {} from '@deepseek-ai/dsh-session-query'
+import type {} from '@deepseek-ai/dsh-session-title'
 import type { SessionEvent, SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
 // `/brand` was removed in DSH 0.2.2-rc.2; the identifier constructors stayed on
 // the package root and the brand types moved to `/types`.
 import type { MessageId } from '@deepseek-ai/dsh-llm/types'
-import type { WorkspaceId } from '@deepseek-ai/dsh-workspace'
+import type { EnvironmentId, WorkspaceId } from '@deepseek-ai/dsh-workspace'
 import type {} from '@deepseek-ai/dsh-workspace'
 import type { ChatSnapshot, WorkImportReceipt } from '../shared/contracts'
 import { errCode, ok, type Result } from '../shared/errors'
@@ -24,7 +27,7 @@ import {
   type PresetChoice,
 } from '../shared/history-rpc'
 
-declare module '@deepseek-ai/dsh-llm' {
+declare module '@deepseek-ai/dsh-llm/types' {
   interface MessageSourceMap {
   'dsh-webchat-bridge-plus-history': {
       kind: typeof HISTORY_SOURCE
@@ -52,6 +55,36 @@ function canonicalJson(value: unknown): string {
     const record = item as Record<string, unknown>
     return Object.fromEntries(Object.keys(record).toSorted().map(key => [key, record[key]]))
   })
+}
+
+/**
+ * Main directory of a workspace across both host layouts.
+ *
+ * DSH 0.4 moved the directory off the workspace record into its default
+ * environment (`workspaceRegistry.environments.mainDirectory`). Older hosts
+ * exposed it as `workspace.path`; keep that as the fallback so the same build
+ * still runs there. The value is only needed to seed the imported Session's
+ * header; workspace membership in 0.4 is by `attachSession`, not by cwd.
+ */
+function mainDirectoryOf(registry: unknown, workspace: unknown): string | undefined {
+  const record = workspace as { defaultEnvironmentId?: EnvironmentId; path?: unknown }
+  const environments = (registry as { environments?: { mainDirectory?: (id: EnvironmentId) => string } }).environments
+  if (record.defaultEnvironmentId !== undefined && typeof environments?.mainDirectory === 'function') {
+    try { return environments.mainDirectory(record.defaultEnvironmentId) } catch { return undefined }
+  }
+  return typeof record.path === 'string' ? record.path : undefined
+}
+
+/** DSH 0.2/0.3 Agent create shape, kept only for hosts without SessionData. */
+interface LegacyAgentCreate {
+  create(options: {
+    sessionId: SessionId
+    seed: SessionEvent[]
+    meta: { cwd: string; agentPreset: string }
+    agentOptions: { provider: string; model: string }
+    signal: AbortSignal
+    setup: (agentCtx: Context) => Promise<void>
+  }): Promise<unknown>
 }
 
 /**
@@ -273,10 +306,14 @@ export class HistoryService extends TypertRemoteService {
     progress.stage = 'host.workspace'
     const workspace = workspaceRegistry.get(request.workspaceId as WorkspaceId)
     if (workspace === undefined) return errCode('WORK_IMPORT_FAILED', 'registered workspace required')
+    const workspaceDirectory = mainDirectoryOf(workspaceRegistry, workspace)
+    if (workspaceDirectory === undefined) return errCode('WORK_IMPORT_FAILED', 'workspace directory unavailable')
     const sessionId = historySessionId(request.requestId) as SessionId
     const stored = await sessionPersistence.stat(sessionId, { signal })
     let receipt: WorkImportReceipt | undefined
     let titleNeeded = false
+    /** Header cwd this import was created with (or already holds on a retry). */
+    let expectedCwd: string | undefined
     if (sessions.get(sessionId) !== undefined || stored !== undefined) {
       progress.stage = 'host.inspect'
       // DSH 0.2.2-rc.5 removed `ctx.sessionQuery.inspectSession`, and with it the
@@ -290,7 +327,11 @@ export class HistoryService extends TypertRemoteService {
         const prior = existingReceipt(events, request, identity)
         if (!prior.ok) return prior
         receipt = prior.value
-        if (receipt === undefined || observed.header.cwd !== workspace.path) return errCode('WORK_IMPORT_FAILED', 'existing session is not this history import')
+        // The receipt already binds this stored import to this request and workspace.
+        // Do not compare cwd with the workspace's current main directory: DSH 0.4
+        // lets a workspace change its environment directories after creation.
+        if (receipt === undefined) return errCode('WORK_IMPORT_FAILED', 'existing session is not this history import')
+        expectedCwd = observed.header.cwd
         // A retry must not replace a title the user has changed since the import.
         titleNeeded = !events.some(event => event.type === 'session/title')
       } finally {
@@ -321,19 +362,36 @@ export class HistoryService extends TypertRemoteService {
       progress.stage = 'host.seed'
       const seed = seedFor(request, receipt, identity)
       progress.stage = 'host.create'
-      if (typeof agents.create !== 'function') {
+      expectedCwd = workspaceDirectory
+      const sessionData = ctx.get('sessionData') as SessionDataService | undefined
+      const startFromData = sessionData !== undefined && typeof sessionData.create === 'function' && typeof agents.createFromData === 'function'
+      const legacyCreate = (agents as unknown as Partial<LegacyAgentCreate>).create
+      if (!startFromData && typeof legacyCreate !== 'function') {
         return importDiagnostic(errCode('WORK_IMPORT_FAILED', 'agent creation API unavailable'), progress.stage, 'agent/create-api-unavailable')
       }
-      await agents.create({ sessionId, seed,
-        meta: { cwd: workspace.path, agentPreset: preset.id }, agentOptions: { provider, model }, signal,
-        setup: async agentCtx => {
-          progress.stage = 'host.mount'
-          try { await agentPresets.mount(agentCtx, preset.id) }
-          catch (error: unknown) { throw new ImportStageFailure('host.mount', 'WORK_PRESET_UNAVAILABLE', faultOf(error)) }
-          // Factory publication and persistence follow this public setup callback.
-          progress.stage = 'host.publish'
-        },
-      })
+      const setup = async (agentCtx: Context): Promise<void> => {
+        progress.stage = 'host.mount'
+        try { await agentPresets.mount(agentCtx, preset.id) }
+        catch (error: unknown) { throw new ImportStageFailure('host.mount', 'WORK_PRESET_UNAVAILABLE', faultOf(error)) }
+        // Factory publication and persistence follow this public setup callback.
+        progress.stage = 'host.publish'
+      }
+      if (startFromData) {
+        // DSH 0.4: `agents.create()` refuses a seed. Create writable SessionData
+        // through the public sessionData service and hand it to createFromData.
+        let data: SessionData | undefined
+        try {
+          data = await sessionData.create(sessionId, { cwd: workspaceDirectory, agentPreset: preset.id }, { seed, signal })
+          const importData = data
+          await agents.createFromData(importData, { agentOptions: { provider, model }, signal, setup })
+        } catch (error) {
+          if (data !== undefined) { try { await data.close() } catch { /* ownership already released */ } }
+          throw error
+        }
+      } else {
+        await legacyCreate!({ sessionId, seed, meta: { cwd: workspaceDirectory, agentPreset: preset.id },
+          agentOptions: { provider, model }, signal, setup })
+      }
     }
     // Cancellation after publication retains the owned session; retry finishes attachment/flush.
     if (canceled()) return errCode('WORK_IMPORT_CANCELED', 'history import published; retry retains the same session')
@@ -355,7 +413,7 @@ export class HistoryService extends TypertRemoteService {
     await using reader = await sessionPersistence.open(sessionId, 'read', { signal })
     const saved = await reader.read(0, undefined, { signal })
     const verified = existingReceipt(saved.events, request, identity)
-    if (!verified.ok || verified.value === undefined || reader.header.cwd !== workspace.path) {
+    if (!verified.ok || verified.value === undefined || reader.header.cwd !== expectedCwd) {
       return errCode('WORK_HISTORY_NOT_SAVED', 'native history readback did not match the source')
     }
     if (canceled()) return errCode('WORK_IMPORT_CANCELED', 'history import saved; retry adopts the same session')

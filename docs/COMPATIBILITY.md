@@ -2,12 +2,12 @@
 
 | Component | Baseline / status |
 | --- | --- |
-| Plugin | 1.0.0 |
-| DeepSeek Harness Desktop | 0.2.0-rc.2 |
+| Plugin | 1.2.0 |
+| DeepSeek Harness Desktop | 0.4.0-rc.1 (current validated baseline; 0.2 / 0.3 fallback paths kept) |
 | Referenced upstream commit | 639ed015397290b3745d163aafe02ffee4aa3f84 |
 | Node for development | ^22.19.0 or >=24.0.0 |
 | Official web frontend | main.6fca03582d.js |
-| Windows native import | Earlier versions confirmed usable by the user |
+| Windows native import | 0.4 path verified by typecheck and synthetic host tests; real Desktop smoke test pending after restart |
 | New webpage sidebar | Synthetic regression checks passed; real Desktop acceptance pending |
 | macOS arm64 / x64 | Portable plugin and app-bundled CLI helpers; real Mac acceptance pending |
 

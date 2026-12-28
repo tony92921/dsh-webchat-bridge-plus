@@ -2,7 +2,7 @@
 import type { Err, ErrorCode, Result } from './errors'
 import { errCode } from './errors'
 
-export const BRIDGE_BUILD = '1.1.14'
+export const BRIDGE_BUILD = '1.2.0'
 const DIAGNOSTIC_BUILDS = ['0.2.0-alpha.5', '0.2.0-alpha.6', '0.2.0-alpha.7', '0.2.0-alpha.8', '0.2.0-alpha.9', '0.2.0-alpha.10', '0.2.0-alpha.11', '0.2.0-alpha.12', BRIDGE_BUILD] as const
 export const IMPORT_STAGES = [
   'client.prepare', 'client.rpc', 'client.receipt', 'client.activate',
@@ -12,7 +12,7 @@ export const IMPORT_STAGES = [
 ] as const
 export type ImportStage = typeof IMPORT_STAGES[number]
 export const HISTORY_HOST_SERVICES = [
-  'sessions', 'agents', 'workspaceRegistry', 'sessionController', 'agentPresets', 'agentDefaultModel', 'sessionPersistence',
+  'sessions', 'agents', 'sessionData', 'workspaceRegistry', 'sessionController', 'agentPresets', 'agentDefaultModel', 'sessionPersistence',
 ] as const
 export type HistoryHostService = typeof HISTORY_HOST_SERVICES[number]
 
@@ -27,6 +27,7 @@ const IMPORT_FAULTS = [
   'SessionPersistenceNotFoundError', 'SessionAlreadyExistsError', 'SessionAlreadyOwnedError',
   'SessionReadOnlyError', 'SessionOwnershipLostError', 'SessionHandleClosedError',
   'SessionPersistenceCorruptionError', 'SessionFormatUnsupportedError',
+  'SESSION_DATA_SERVICE_UNAVAILABLE', 'SESSION_DATA_CORRUPT', 'AGENT_INVALID_OPTIONS',
   'EACCES', 'EPERM', 'ENOENT', 'ENOSPC', 'EBUSY', 'EIO',
   'cordis/missing-inject', 'cordis/inactive-service', 'session/invalid-seed',
   'INACTIVE_EFFECT', 'INVARIANT', 'session/system-message-outside-step',

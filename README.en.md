@@ -14,7 +14,7 @@
   <a href="./LICENSE">MIT License</a>
 </p>
 
-> This is an independent community plugin targeting **DeepSeek Harness Desktop 0.2.1-rc.3**.
+> This is an independent community plugin validated against **DeepSeek Harness Desktop 0.4.0-rc.1**, with fallback paths kept for older hosts (0.2 / 0.3).
 
 Actual UI: the chat area, the web conversation sidebar, and the "Convert to work" control.
 

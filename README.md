@@ -14,7 +14,7 @@
   <a href="./LICENSE">MIT License</a>
 </p>
 
-> 插件是独立社区项目，适用于官方 **DeepSeek Harness Desktop 0.2.1-rc.3**。
+> 插件是独立社区项目，当前验证基线为官方 **DeepSeek Harness Desktop 0.4.0-rc.1**，并保留旧版宿主（0.2 / 0.3）的回退路径。
 
 实际界面：聊天区、网页会话侧栏以及「转为工作」入口。
 

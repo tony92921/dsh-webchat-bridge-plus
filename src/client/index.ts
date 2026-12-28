@@ -96,7 +96,10 @@ export async function apply(ctx: ClientContext): Promise<void> {
       // This namespace is mounted by this very plugin, so requiring it in
       // `inject` would prevent apply() from ever reaching $mount(). Cordis
       // exposes get() for this dynamic lookup; a property read requires inject.
-      const history = ctx.get(`remote.${HISTORY_NAMESPACE}`) as HistoryRemote | undefined
+      // Cordis 4.3 (DSH 0.4) addresses associated services with `:`; hosts before
+      // that only know the dotted key. Try the current spelling first and keep the
+      // dotted one as a fallback until the compatibility window closes.
+      const history = (ctx.get(`remote:${HISTORY_NAMESPACE}`) ?? ctx.get(`remote.${HISTORY_NAMESPACE}`)) as HistoryRemote | undefined
       return sessions === undefined || workspaces === undefined || conversation === undefined || navigation === undefined
         ? createPendingWorkImporter(repository)
         : createNativeWorkImporter(repository, { sessions, workspaces, conversation, navigation,

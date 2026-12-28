@@ -527,6 +527,15 @@ interface ArchiveRepository {
 
 **回归测试（`tests/capture-preset.test.ts`）**：默认模式被预选中；已知 id 可切换、不在名单里的 id 被拒；名单读不到时仍进入 `ready` 且 `presetId` 为空、`presetError` 有值；信封携带合法 preset、缺省时键不存在、非法 id 与多余键被拒（snapshot 经真实 `buildWebImport` 生成，不用手写假数据）。
 
+**DSH 0.4.0-rc.1 兼容：环境目录与会话数据创建（1.2.0）**
+
+- **工作区目录**：0.4 的 `Workspace` 不再有 `path`，主目录改读 `workspaceRegistry.environments.mainDirectory(workspace.defaultEnvironmentId)`；旧宿主的 `workspace.path` 仅作回退。导入创建的会话以该目录写入 header `cwd`；已存在的导入只用回执身份（`existingReceipt`）和 `workspaceId` 识别，不再要求旧会话的 `cwd` 等于工作区当前主目录（0.4 允许修改默认环境的目录）。回读核对使用导入实际持有的 `cwd`（新建时取创建目录，重试时取已存会话的 `header.cwd`）。
+- **带 seed 的会话创建**：0.4 的 `ctx.agents.create()` 拒绝非空 `seed`（`AGENT_INVALID_OPTIONS`）。宿主在存在 `ctx.sessionData` 时走公开路径：`sessionData.create(sessionId, { cwd, agentPreset }, { seed, signal })` 取得可写 `SessionData`，再 `agents.createFromData(data, { agentOptions, setup, signal })`。`createFromData` 失败时对已取得的数据调用 `close()`（幂等）。不存在 `sessionData` 的旧宿主才回退到旧 `agents.create({ sessionId, seed, meta, agentOptions, signal, setup })`。
+- **类型与服务**：`MessageSourceMap` 的自定义条目改在 `@deepseek-ai/dsh-llm/types` 声明；开发依赖对齐 0.4.0-rc.1 与 Cordis 4.3.0，并加入 `dsh-session-data`、`dsh-session-query`、`dsh-session-title` 类型包。
+- **Cordis 关联键**：Remote 命名空间优先用 `remote:<namespace>` 查询（0.4），仍回退到旧的 `remote.<namespace>`。`HISTORY_HOST_SERVICES` 增加 `sessionData`；闭合故障词表增加 `SESSION_DATA_SERVICE_UNAVAILABLE`、`SESSION_DATA_CORRUPT`、`AGENT_INVALID_OPTIONS`。
+- **兼容声明**：`engines.dsh` 为 `>=0.2.1-rc.3 <0.5.0-0`（先迁移表面再放宽上界，不是版本豁免）；`typert-protocol` peer 接受 `^0.3.0-rc.1 || ^0.4.0-rc.1`。
+- **回归测试**：`tests/history-service.test.ts` 新增 3 个（0.4 路径调用 `sessionData.create` + `agents.createFromData` 且不走 `agents.create`；从默认环境读取目录并容忍之后改目录后的重试；启动失败关闭创建的 SessionData），原有 12 个继续覆盖旧回退路径。全量 480 个测试 / 30 个文件通过；真实 0.4.0-rc.1 桌面导入与界面仍需重启新构建后验收。
+
 **很旧的会话也能删除：先翻回网页列表里的那一行（1.1.13）**
 
 读者报告：从 DSH 侧栏删除一条非常久的历史对话时，提示「网页列表里找不到这条对话了，可能已被删除；点一次刷新即可同步」，但对话明明还在。根因不是会话真的不存在，而是**镜像比网页 DOM 记得更多**：
