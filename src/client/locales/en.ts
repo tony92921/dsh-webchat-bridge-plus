@@ -132,6 +132,7 @@ export const en = {
   'web.loginWindow': 'Signed out: complete the sign-in directly in the panel below.',
   // Explicit consent to keep the website login on this machine.
   'web.loginConsent': 'Save login',
+  'web.loginConsentHint': 'Keep the website login on this device across DSH restarts. Clearing it stops saving and removes the saved login immediately.',
   'capability.webCarrier.desktopRequired': 'Embedded chat requires the official DSH desktop app. Local archive management is still available.',
   'capability.webCarrier.desktop': 'Native browser guest; no workspace binding.',
   'error.DESKTOP_REQUIRED': 'The Desktop Browser bridge is unavailable in this host.',

@@ -38,11 +38,14 @@ import type {} from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
 import type {} from '@deepseek-ai/dsh-api-gateway/client'
+// Type-only: the plugin manager's `plugins.bundle.config` slot contract.
+import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
 import { HISTORY_NAMESPACE, HISTORY_REMOTE, type HistoryRemote } from '../shared/history-rpc'
 import { openArchiveRepository } from '../storage/indexeddb-repository'
 import { createTransferPreferenceStore } from '../storage/transfer-preferences'
 import { migrateLegacyNames } from '../storage/legacy-rename'
 import { ChatBridgePanel, type ChatBridgePanelFace } from './components/ChatBridgePanel'
+import { LoginConsentSettings } from './components/LoginConsentSettings'
 import { downloadTextFile } from './download'
 import { DICTIONARIES, NS } from './locales'
 import { ChatBridgeController, defaultRequestId } from './state/controller'
@@ -51,6 +54,9 @@ import { installDesktopLayout } from './desktop-layout'
 import { PANEL_ID } from './panel-id'
 
 export { PANEL_ID }
+
+/** npm package name used as the key of the bundle-level configuration slot. */
+const PACKAGE_NAME = 'dsh-webchat-bridge-plus'
 
 /** Cordis services required before this plugin may activate. */
 export const inject = ['slots', 'locale', 'layout', 'sessions', 'workspaces', 'conversation', 'uiWorkspace', 'remote']
@@ -122,4 +128,11 @@ export async function apply(ctx: ClientContext): Promise<void> {
     locale: NS,
     inject: (): ChatBridgePanelFace => ({ controller, carrier }),
   }, ChatBridgePanel))
+  // Bundle-owned settings shown in the plugin detail page's Settings tab.
+  ctx.slots.inject('plugins.bundle.config', () => ctx.slots.register({
+    name: 'plugins.bundle.config',
+    key: PACKAGE_NAME,
+    locale: NS,
+    inject: () => ({ carrier }),
+  }, LoginConsentSettings))
 }

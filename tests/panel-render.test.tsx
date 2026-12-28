@@ -25,7 +25,10 @@ import { buildImport } from '../src/import/build-snapshot'
 import { createDshNavigationPort } from '../src/adapters/dsh-navigation'
 import { createPendingWebCarrier } from '../src/adapters/pending-web-carrier'
 import { createPendingWorkImporter } from '../src/adapters/pending-work-importer'
+import type { PresentedWebCarrier } from '../src/adapters/desktop-web-carrier'
 import { ChatBridgePanel, type ChatBridgePanelProps } from '../src/client/components/ChatBridgePanel'
+import { LoginConsentSettings } from '../src/client/components/LoginConsentSettings'
+import { WebChatActions } from '../src/client/components/WebChat'
 import { en } from '../src/client/locales/en'
 import { zh } from '../src/client/locales/zh'
 import { ChatBridgeController } from '../src/client/state/controller'
@@ -211,5 +214,47 @@ describe('ChatBridgePanel', () => {
     expect(html).toContain('Create work session (not wired up)')
     // The button must be disabled, not a live control that only shows a toast.
     expect(html).toMatch(/<button[^>]*disabled[^>]*>Create work session/)
+  })
+})
+
+/**
+ * A carrier stub for rendering the login consent surfaces without a guest.
+ * @param loginConsent - value the snapshot reports.
+ * @returns the stub carrier.
+ */
+function makeLoginCarrier(loginConsent: boolean): PresentedWebCarrier {
+  const snapshot = () => ({
+    phase: 'ready', url: 'https://chat.deepseek.com/', rawUrl: 'https://chat.deepseek.com/',
+    restoredEntries: 0, restoreFailed: false, loginConsent,
+  })
+  const carrier = {
+    capability: { state: 'available', noteKey: 'capability.webCarrier.desktop' },
+    subscribe: () => () => {},
+    getSnapshot: snapshot,
+    setLoginConsent: () => {},
+  } as unknown as PresentedWebCarrier
+  return carrier
+}
+
+describe('login consent placement', () => {
+  it('keeps the checkbox and its hint in the plugin settings, not the chat panel header', () => {
+    const carrier = makeLoginCarrier(false)
+    const header = renderToStaticMarkup(<WebChatActions t={makeT()} carrier={carrier} />)
+    expect(header).not.toContain('type="checkbox"')
+    expect(header).not.toContain('Save login')
+
+    const settings = renderToStaticMarkup(<LoginConsentSettings t={makeT()} view="page" carrier={carrier} />)
+    expect(settings).toContain('data-dsh-chat-bridge="login-settings"')
+    expect(settings).toContain('type="checkbox"')
+    expect(settings).toContain('Save login')
+    expect(settings).toContain('Keep the website login on this device')
+    expect(settings).not.toMatch(/<input[^>]*checked/)
+  })
+
+  it('shows the stored consent as checked and renders nothing for the summary view', () => {
+    const carrier = makeLoginCarrier(true)
+    const settings = renderToStaticMarkup(<LoginConsentSettings t={makeT()} view="page" carrier={carrier} />)
+    expect(settings).toMatch(/<input[^>]*checked=""/)
+    expect(renderToStaticMarkup(<LoginConsentSettings t={makeT()} view="summary" carrier={carrier} />)).toBe('')
   })
 })

@@ -284,6 +284,21 @@ describe('apply() through public slots', () => {
     expect(typeof injectPanel?.().controller).toBe('object')
   })
 
+  it('contributes the login switch to the plugin detail settings tab', async () => {
+    const [registration] = loadBundle()
+    if (registration === undefined) throw new Error('bundle did not register')
+    const exports = materialize(registration)
+    const { ctx, recorder } = makeContext()
+    await (exports.apply as (context: unknown) => Promise<void>)(ctx)
+
+    const settings = recorder.registrations.find(entry => entry.options.name === 'plugins.bundle.config')
+    expect(settings?.options.key).toBe('dsh-webchat-bridge-plus')
+    expect(settings?.options.locale).toBe('dshWebchatBridgePlus')
+    expect(typeof settings?.component).toBe('function')
+    const injectSettings = settings?.options.inject as undefined | (() => { carrier: unknown })
+    expect(typeof injectSettings?.().carrier).toBe('object')
+  })
+
   it('installs one style tag and removes it on teardown', async () => {
     const [registration] = loadBundle()
     if (registration === undefined) throw new Error('bundle did not register')

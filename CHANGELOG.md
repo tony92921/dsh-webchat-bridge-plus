@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.1 - login switch in the plugin settings page (2026-12-28)
+
+- The **保存登录状态 / Save login** checkbox moved out of the chat panel header and into the plugin detail page's **设置 / Settings** tab. It is contributed through the public `plugins.bundle.config` slot, keyed by the package name, and shares the existing carrier state and browser-local consent preference; checking still saves the current login immediately and unchecking still stops saving and clears the saved snapshot at once.
+- The settings entry includes a short localized hint explaining that the login is kept on this device for later DSH runs and that clearing it removes the saved login.
+- Added a dev-only type dependency on `@deepseek-ai/dsh-client-ui-plugin-manager` 0.4.0-rc.1 for the slot contract; the bundle still requests only React from the shell module table and adds no runtime dependency. The slot exists in DSH 0.3 and 0.2 plugin managers, so older supported hosts keep the same control.
+- Tests cover the new slot registration, the settings-tab markup in both checked and unchecked states, and the absence of the old checkbox from the chat header.
+
 ## 1.2.0 - works on DeepSeek Harness 0.4.0-rc.1 (2026-12-28)
 
 - DSH 0.4.0-rc.1 rejected 1.1.14 before loading it: `engines.dsh` ended at `<0.4.0-0`. Widened to `>=0.2.1-rc.3 <0.5.0-0` **after** migrating the surfaces 0.4 changed; it is not a version-exemption bump.

@@ -23,7 +23,7 @@ export function WebChatActions({ t, carrier, onCapture, onReview, quickEnabled =
   t: Translate; carrier: PresentedWebCarrier; onCapture?: () => void; onReview?: () => void
   quickEnabled?: boolean; captureDisabled?: boolean
 }): ReactNode {
-  const state = useSyncExternalStore(carrier.subscribe, carrier.getSnapshot)
+  const state = useSyncExternalStore(carrier.subscribe, carrier.getSnapshot, carrier.getSnapshot)
   return <div className="dshcb-web-controls">
     {onCapture === undefined ? null : <button className="dshcb-button dshcb-button-primary" type="button"
       disabled={captureDisabled || state.phase !== 'ready'} onClick={onCapture}><BridgeIcon name="transfer" />{t(quickEnabled ? 'quick.action' : 'capture.action')}</button>}
@@ -33,11 +33,6 @@ export function WebChatActions({ t, carrier, onCapture, onReview, quickEnabled =
       onClick={() => { carrier.open({ url: DEEPSEEK_WEB_URL }) }}><BridgeIcon name="plus" />{t('web.home')}</button>
     <button className="dshcb-button" type="button" disabled={carrier.capability.state !== 'available'}
       onClick={() => { carrier.reload() }}><BridgeIcon name="refresh" />{t('web.reload')}</button>
-    <label className="dshcb-login-consent">
-      <input type="checkbox" checked={state.loginConsent === true}
-        onChange={event => { carrier.setLoginConsent(event.target.checked) }} />
-      <span>{t('web.loginConsent')}</span>
-    </label>
   </div>
 }
 

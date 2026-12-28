@@ -129,6 +129,7 @@ export const zh: Record<DshChatBridgeLocaleKey, string> = {
   'web.restoreFailed': '已保存的登录数据未能写回，本次不会覆盖存档',
   'web.loginWindow': '当前未登录：请直接在下方面板中完成登录。',
   'web.loginConsent': '保存登录状态',
+  'web.loginConsentHint': '开启后在本机保存网页登录状态，DSH 重启后仍保持登录；取消勾选会立即停止保存并清除已保存的登录。',
   'capability.webCarrier.desktopRequired': '内嵌聊天需要官方 DSH 桌面版；本地档案管理仍可使用。',
   'capability.webCarrier.desktop': '使用 DSH 原生浏览器 guest，不绑定工作区。',
   'error.DESKTOP_REQUIRED': '当前环境没有 Desktop Browser 接口。',

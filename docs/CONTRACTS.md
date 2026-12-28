@@ -527,6 +527,13 @@ interface ArchiveRepository {
 
 **回归测试（`tests/capture-preset.test.ts`）**：默认模式被预选中；已知 id 可切换、不在名单里的 id 被拒；名单读不到时仍进入 `ready` 且 `presetId` 为空、`presetError` 有值；信封携带合法 preset、缺省时键不存在、非法 id 与多余键被拒（snapshot 经真实 `buildWebImport` 生成，不用手写假数据）。
 
+**登录开关移入插件详情的设置页（1.2.1）**
+
+- 界面：`保存登录状态 / Save login` 勾选框从聊天区头部按钮行移除，改注册到插件详情页「设置」标签的 `plugins.bundle.config` 槽位（key 为包名 `dsh-webchat-bridge-plus`），在「包含的组件」上方显示；勾选框下方显示中英文提示，说明开启后在本机保存、DSH 重启后仍保持登录，取消勾选会立即停止保存并清除已保存的登录。
+- 状态与行为不变：设置页组件与聊天区共用同一个 `carrier` 实例；初始值来自浏览器 localStorage 的 `dsh-webchat-bridge-plus.login-consent.v1`，读取和写入仍由 `src/storage/login-consent.ts` 负责。勾选调用 `carrier.setLoginConsent(true)` 后立即执行一次保存；取消勾选调用 `carrier.setLoginConsent(false)` 后立即清除快照与备份，仍先等待进行中的保存落定。guest 尚未创建时取消勾选会记为待清除，等首次挂载后执行。会话快照的权限、站点范围、HttpOnly 剔除与宿主会话/分区归属核验不变。
+- 兼容：`plugins.bundle.config` 是公开的插件管理插槽，`@deepseek-ai/dsh-client-ui-plugin-manager` 仅以开发依赖引入类型，不进入 `lib/client.js` 的外部模块表；支持范围内的旧宿主若未声明该插槽，`ctx.slots.inject` 会等待声明，不阻塞聊天区其他功能。
+- 回归测试：`tests/client-bundle.test.ts` 验证设置页槽位注册的 key、locale 与注入的 carrier；`tests/panel-render.test.tsx` 验证聊天区头部不再出现勾选框、设置页复选框的未勾选/已勾选渲染、提示文案，以及 `view: 'summary'` 不渲染内容。
+
 **DSH 0.4.0-rc.1 兼容：环境目录与会话数据创建（1.2.0）**
 
 - **工作区目录**：0.4 的 `Workspace` 不再有 `path`，主目录改读 `workspaceRegistry.environments.mainDirectory(workspace.defaultEnvironmentId)`；旧宿主的 `workspace.path` 仅作回退。导入创建的会话以该目录写入 header `cwd`；已存在的导入只用回执身份（`existingReceipt`）和 `workspaceId` 识别，不再要求旧会话的 `cwd` 等于工作区当前主目录（0.4 允许修改默认环境的目录）。回读核对使用导入实际持有的 `cwd`（新建时取创建目录，重试时取已存会话的 `header.cwd`）。
