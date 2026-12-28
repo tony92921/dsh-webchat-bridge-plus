@@ -42,10 +42,11 @@ import type {} from '@deepseek-ai/dsh-api-gateway/client'
 import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
 import { HISTORY_NAMESPACE, HISTORY_REMOTE, type HistoryRemote } from '../shared/history-rpc'
 import { openArchiveRepository } from '../storage/indexeddb-repository'
+import { createDshSidebarPreferenceStore } from '../storage/sidebar-preference'
 import { createTransferPreferenceStore } from '../storage/transfer-preferences'
 import { migrateLegacyNames } from '../storage/legacy-rename'
 import { ChatBridgePanel, type ChatBridgePanelFace } from './components/ChatBridgePanel'
-import { LoginConsentSettings } from './components/LoginConsentSettings'
+import { PluginSettings } from './components/PluginSettings'
 import { downloadTextFile } from './download'
 import { DICTIONARIES, NS } from './locales'
 import { ChatBridgeController, defaultRequestId } from './state/controller'
@@ -76,6 +77,7 @@ export async function apply(ctx: ClientContext): Promise<void> {
   ctx.effect(() => installStyles(), 'dsh-webchat-bridge-plus: stylesheet')
 
   const carrier = createDesktopWebCarrier()
+  const sidebarPreference = createDshSidebarPreferenceStore()
   const translate = ctx.locale.bind(NS)
   // Diagnostics go through the host's own logger so a failure in the sandboxed
   // page leaves a line somewhere findable afterwards. `ctx.logger(name)` returns
@@ -118,7 +120,7 @@ export async function apply(ctx: ClientContext): Promise<void> {
     log,
   })
   ctx.effect(() => () => { controller.dispose() }, 'dsh-webchat-bridge-plus: controller')
-  ctx.effect(() => installDesktopLayout(ctx, controller, carrier), 'dsh-webchat-bridge-plus: desktop chrome')
+  ctx.effect(() => installDesktopLayout(ctx, controller, carrier, sidebarPreference), 'dsh-webchat-bridge-plus: desktop chrome')
 
   // `slots.inject` waits for the parent's declaration, so activation order
   // between this plugin and the layout/sidebar shells does not matter.
@@ -133,6 +135,6 @@ export async function apply(ctx: ClientContext): Promise<void> {
     name: 'plugins.bundle.config',
     key: PACKAGE_NAME,
     locale: NS,
-    inject: () => ({ carrier }),
-  }, LoginConsentSettings))
+    inject: () => ({ carrier, sidebarPreference }),
+  }, PluginSettings))
 }

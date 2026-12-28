@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.2 - configurable DSH-sidebar web conversation list (2026-12-28)
+
+- Added a second switch to the plugin settings page: **用 DSH 侧栏显示网页会话 / Use the DSH sidebar for web conversations**. It defaults to on, keeping the existing behaviour where chat mode replaces the host workspace/session area with the loaded website conversation list.
+- Turning the switch off immediately removes the plugin's conversation-list region and hands the sidebar slot back to DSH's own projects and work sessions; the website guest keeps its own sidebar. Turning it on again restores the list without reloading the page. Other chat-mode behaviour (mode switch and New Session interception) is unchanged.
+- The choice is stored in the DSH app origin under `dsh-webchat-bridge-plus.use-dsh-sidebar.v1`, in memory for the current run even when browser storage refuses the write; a failed write shows `PLUGIN_SETTINGS_UNAVAILABLE` without hiding the applied choice.
+- The settings component was generalized from `LoginConsentSettings` to `PluginSettings` and now renders both switches with their hints. Tests cover the store (default, persistence, failed read-back), the new `regionAction` release path, the preference subscription in desktop layout, and both checkboxes in the settings page.
+
 ## 1.2.1 - login switch in the plugin settings page (2026-12-28)
 
 - The **保存登录状态 / Save login** checkbox moved out of the chat panel header and into the plugin detail page's **设置 / Settings** tab. It is contributed through the public `plugins.bundle.config` slot, keyed by the package name, and shares the existing carrier state and browser-local consent preference; checking still saves the current login immediately and unchecking still stops saving and clears the saved snapshot at once.

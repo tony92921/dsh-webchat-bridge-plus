@@ -116,7 +116,7 @@ The web carrier uses the native browser guest built into DSH Desktop (a real `<w
 ## Usage
 
 1. Select Chat above New Session (Work is on the left, Chat on the right).
-2. Sign in on the embedded official website and expand its sidebar. DSH’s **Web conversations** section mirrors the loaded list automatically. Click a title to open it, search titles, or use **Load more from the webpage**.
+2. Sign in on the embedded official website and expand its sidebar. DSH’s **Web conversations** section mirrors the loaded list automatically. Click a title to open it, search titles, or use **Load more from the webpage**. The **Use the DSH sidebar for web conversations** switch on the plugin detail page’s **Settings** tab is on by default; turning it off hides this web list from the DSH sidebar and keeps DSH’s own projects and work sessions there, while the website keeps its own sidebar.
 3. Click **Turn into work**, review the captured text, select an existing workspace, and accept the scope and context notices.
 4. Confirm to save the source and create a work session containing the imported history. Enter your next task directly; there is no need to send the history again.
 5. Enable remembering the destination and one-click transfer to import with one click next time. **Review before converting** and **Transfer settings** remain available.
@@ -125,7 +125,7 @@ The Chat / Work control only navigates between surfaces. Your work session and i
 
 ## Current scope
 
-- **The sidebar reads loaded titles and links every three seconds.** Collapsed groups and unloaded entries may be missing; the count is the loaded count. List metadata is kept only for this run. Message contents are saved only on explicit import or transfer. Sign-out, loading failure, or unsupported markup clears the list with a notice.
+- **The DSH sidebar can show loaded titles and links, refreshing every three seconds.** Turn off **Use the DSH sidebar for web conversations** on the plugin detail page’s **Settings** tab to keep DSH’s own project/session sidebar and stop showing the web list there; the choice is stored in browser-local storage. Collapsed groups and unloaded entries may be missing; the count is the loaded count. List metadata is kept only for this run and message contents are saved only on explicit import or transfer. Sign-out, loading failure, or unsupported markup clears the list with a notice.
 
 - **Capture covers the currently rendered branch and is marked partial.** Unrendered messages in long conversations, other branches, and attachment contents are not automatically retrieved. Review the preview when completeness matters.
 - Capture supports a verified frontend build. Website changes, active generation, unsent drafts, or changing content stop the transfer with a notice.

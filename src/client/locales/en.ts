@@ -66,6 +66,7 @@ export const en = {
   'quick.targetMissing': 'The remembered workspace is absent from the current list. Choose a workspace and review the transfer again.',
   'quick.createdWithoutPreference': 'History was imported into the work session, but transfer settings could not be remembered. Check settings on returning to Chat.',
   'error.TRANSFER_PREFERENCES_UNAVAILABLE': 'Transfer settings could not be read or saved. One-click mode is disabled for this app run; previous settings may remain after restarting. Archive and native-history storage have separate results.',
+  'error.PLUGIN_SETTINGS_UNAVAILABLE': 'Plugin settings could not be saved. The new choice applies for this run, but the previous setting may return after a restart.',
   'capture.action': 'Transfer to work',
   'capture.title': 'Review the current web conversation',
   'capture.sourceKind': 'Webpage capture',
@@ -133,6 +134,8 @@ export const en = {
   // Explicit consent to keep the website login on this machine.
   'web.loginConsent': 'Save login',
   'web.loginConsentHint': 'Keep the website login on this device across DSH restarts. Clearing it stops saving and removes the saved login immediately.',
+  'web.useDshSidebar': 'Use the DSH sidebar for web conversations',
+  'web.useDshSidebarHint': 'When on, chat mode uses the DSH sidebar in place of the website sidebar to show loaded web conversations. When off, the DSH sidebar no longer shows this list and keeps its own projects and work sessions.',
   'capability.webCarrier.desktopRequired': 'Embedded chat requires the official DSH desktop app. Local archive management is still available.',
   'capability.webCarrier.desktop': 'Native browser guest; no workspace binding.',
   'error.DESKTOP_REQUIRED': 'The Desktop Browser bridge is unavailable in this host.',

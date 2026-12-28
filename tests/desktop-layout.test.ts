@@ -159,3 +159,12 @@ describe('sizing the conversation list inside the sidebar column', () => {
     expect(deletePort).not.toContain('history.resync')
   })
 })
+
+describe('DSH sidebar display preference wiring', () => {
+  it('subscribes to the live preference, feeds it into the region decision, and releases the slot', () => {
+    const source = readFileSync(new URL('../src/client/desktop-layout.ts', import.meta.url), 'utf8')
+    expect(source).toContain('sidebarPreference.subscribe(schedule)')
+    expect(source).toContain('regionAction(isChat(), collapsed, regions.length, sidebarPreference.getSnapshot())')
+    expect(source).toContain('offSidebarPreference()')
+  })
+})

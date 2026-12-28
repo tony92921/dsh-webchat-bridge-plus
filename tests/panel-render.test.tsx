@@ -27,7 +27,7 @@ import { createPendingWebCarrier } from '../src/adapters/pending-web-carrier'
 import { createPendingWorkImporter } from '../src/adapters/pending-work-importer'
 import type { PresentedWebCarrier } from '../src/adapters/desktop-web-carrier'
 import { ChatBridgePanel, type ChatBridgePanelProps } from '../src/client/components/ChatBridgePanel'
-import { LoginConsentSettings } from '../src/client/components/LoginConsentSettings'
+import { PluginSettings } from '../src/client/components/PluginSettings'
 import { WebChatActions } from '../src/client/components/WebChat'
 import { en } from '../src/client/locales/en'
 import { zh } from '../src/client/locales/zh'
@@ -36,6 +36,7 @@ import { BRIDGE_BUILD } from '../src/shared/import-diagnostics'
 import type { ArchiveRepository } from '../src/shared/contracts'
 import { ok, type Result } from '../src/shared/errors'
 import { MemoryArchiveRepository } from '../src/storage/memory-repository'
+import type { DshSidebarPreferenceStore } from '../src/storage/sidebar-preference'
 import { expectOk, readFixture } from './helpers'
 
 /**
@@ -236,25 +237,46 @@ function makeLoginCarrier(loginConsent: boolean): PresentedWebCarrier {
   return carrier
 }
 
-describe('login consent placement', () => {
-  it('keeps the checkbox and its hint in the plugin settings, not the chat panel header', () => {
+/**
+ * A sidebar preference stub for rendering the settings page without a browser.
+ * @param enabled - stored value the settings page should display.
+ * @returns the stub store.
+ */
+function makeSidebarPreference(enabled: boolean): DshSidebarPreferenceStore {
+  return {
+    getSnapshot: () => enabled,
+    subscribe: () => () => {},
+    setEnabled: () => ok(undefined),
+  }
+}
+
+describe('plugin settings placement', () => {
+  it('keeps both plugin switches in the settings tab, not the chat panel header', () => {
     const carrier = makeLoginCarrier(false)
     const header = renderToStaticMarkup(<WebChatActions t={makeT()} carrier={carrier} />)
     expect(header).not.toContain('type="checkbox"')
     expect(header).not.toContain('Save login')
+    expect(header).not.toContain('Use the DSH sidebar for web conversations')
 
-    const settings = renderToStaticMarkup(<LoginConsentSettings t={makeT()} view="page" carrier={carrier} />)
-    expect(settings).toContain('data-dsh-chat-bridge="login-settings"')
-    expect(settings).toContain('type="checkbox"')
+    const settings = renderToStaticMarkup(<PluginSettings t={makeT()} view="page" carrier={carrier}
+      sidebarPreference={makeSidebarPreference(false)} />)
+    expect(settings).toContain('data-dsh-chat-bridge="plugin-settings"')
+    expect(settings).toContain('data-setting="save-login"')
+    expect(settings).toContain('data-setting="use-dsh-sidebar"')
     expect(settings).toContain('Save login')
     expect(settings).toContain('Keep the website login on this device')
+    expect(settings).toContain('Use the DSH sidebar for web conversations')
+    expect(settings).toContain('in place of the website sidebar')
     expect(settings).not.toMatch(/<input[^>]*checked/)
   })
 
-  it('shows the stored consent as checked and renders nothing for the summary view', () => {
+  it('shows both stored choices as checked and renders nothing for the summary view', () => {
     const carrier = makeLoginCarrier(true)
-    const settings = renderToStaticMarkup(<LoginConsentSettings t={makeT()} view="page" carrier={carrier} />)
-    expect(settings).toMatch(/<input[^>]*checked=""/)
-    expect(renderToStaticMarkup(<LoginConsentSettings t={makeT()} view="summary" carrier={carrier} />)).toBe('')
+    const sidebarPreference = makeSidebarPreference(true)
+    const settings = renderToStaticMarkup(<PluginSettings t={makeT()} view="page" carrier={carrier}
+      sidebarPreference={sidebarPreference} />)
+    expect(settings.match(/<input[^>]*checked=""/g)).toHaveLength(2)
+    expect(renderToStaticMarkup(<PluginSettings t={makeT()} view="summary" carrier={carrier}
+      sidebarPreference={sidebarPreference} />)).toBe('')
   })
 })

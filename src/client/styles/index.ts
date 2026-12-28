@@ -372,7 +372,8 @@ export const PLUGIN_STYLES = `
 
 .dshcb-web-card { position: relative; flex: 1 1 0; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
 .dshcb-web-controls { display: flex; align-items: center; justify-content: flex-end; gap: 6px; flex-wrap: wrap; min-width: 0; max-width: 100%; margin-inline-start: auto; }
-.dshcb-plugin-settings { display: flex; flex-direction: column; gap: 6px; }
+.dshcb-plugin-settings { display: flex; flex-direction: column; gap: 16px; }
+.dshcb-plugin-setting-group { display: flex; flex-direction: column; gap: 6px; }
 .dshcb-plugin-setting { display: inline-flex; align-items: center; align-self: flex-start; gap: 8px; color: var(--dsw-alias-label-primary, #1b1b1f); font-size: 14px; line-height: 1.5; cursor: pointer; }
 .dshcb-plugin-setting input { width: 16px; height: 16px; margin: 0; flex: none; accent-color: var(--dsw-alias-brand-primary, #4d6bfe); cursor: pointer; }
 .dshcb-plugin-setting-hint { margin: 0; color: var(--dsw-alias-label-tertiary, #86868f); font-size: 12px; line-height: 1.6; }

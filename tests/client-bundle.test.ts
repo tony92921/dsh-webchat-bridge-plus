@@ -295,8 +295,9 @@ describe('apply() through public slots', () => {
     expect(settings?.options.key).toBe('dsh-webchat-bridge-plus')
     expect(settings?.options.locale).toBe('dshWebchatBridgePlus')
     expect(typeof settings?.component).toBe('function')
-    const injectSettings = settings?.options.inject as undefined | (() => { carrier: unknown })
+    const injectSettings = settings?.options.inject as undefined | (() => { carrier: unknown; sidebarPreference: unknown })
     expect(typeof injectSettings?.().carrier).toBe('object')
+    expect(typeof injectSettings?.().sidebarPreference).toBe('object')
   })
 
   it('installs one style tag and removes it on teardown', async () => {

@@ -8,6 +8,7 @@ import type { ChatBridgeController } from './state/controller'
 import { NS } from './locales'
 import { PANEL_ID } from './panel-id'
 import { createModePicker, type ModePicker } from './mode-picker'
+import type { DshSidebarPreferenceStore } from '../storage/sidebar-preference'
 import {
   createSidebarWebRegion, regionAction, REGION_REPLACED_ATTRIBUTE, type SidebarWebRegion,
 } from './sidebar-region'
@@ -122,7 +123,12 @@ export function chooseNewSession<T extends NewSessionCandidate>(candidates: read
 }
 
 /** Owns only added nodes and capture listeners; never replaces a host component. */
-export function installDesktopLayout(ctx: Context, controller: ChatBridgeController, carrier: PresentedWebCarrier): () => void {
+export function installDesktopLayout(
+  ctx: Context,
+  controller: ChatBridgeController,
+  carrier: PresentedWebCarrier,
+  sidebarPreference: DshSidebarPreferenceStore,
+): () => void {
   const t = ctx.locale.bind(NS)
   const sidebarText = ctx.locale.bind('sidebar')
   const buttons = new Map<HTMLButtonElement, () => void>()
@@ -256,7 +262,7 @@ const isChat = (): boolean => ctx.layout.panelInfo.getSnapshot().activePanelId =
     // fallback for hosts that still publish it.
     const collapsed = document.querySelector('[data-sidebar-collapsed="true"]') !== null
       || isInCollapsedRail(regions[0])
-    const decision = regionAction(isChat(), collapsed, regions.length)
+    const decision = regionAction(isChat(), collapsed, regions.length, sidebarPreference.getSnapshot())
     if (decision === 'release') {
       releaseRegion()
       return
@@ -395,6 +401,7 @@ const isChat = (): boolean => ctx.layout.panelInfo.getSnapshot().activePanelId =
   observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-platform', 'data-fullscreen'] })
   const offLocale = ctx.locale.subscribe(schedule)
   const offPanel = ctx.layout.panelInfo.subscribe(schedule)
+  const offSidebarPreference = sidebarPreference.subscribe(schedule)
   window.addEventListener('resize', schedule)
   sync()
   return () => {
@@ -403,6 +410,7 @@ const isChat = (): boolean => ctx.layout.panelInfo.getSnapshot().activePanelId =
     observer.disconnect()
     offLocale()
     offPanel()
+    offSidebarPreference()
     window.removeEventListener('resize', schedule)
     for (const off of buttons.values()) off()
     buttons.clear()

@@ -177,10 +177,17 @@ describe('regionAction', () => {
     expect(regionAction(true, false, 2)).toBe('idle')
   })
 
-  it('hands the slot back only when the reader leaves chat mode', () => {
+  it('hands the slot back when the reader leaves chat mode', () => {
     expect(regionAction(false, false, 1)).toBe('release')  // work mode
     expect(regionAction(false, true, 1)).toBe('release')   // work mode, rail
     expect(regionAction(false, false, 0)).toBe('release')  // work mode, mid-render
+  })
+
+  it('hands the slot back when the DSH-sidebar conversation list is turned off', () => {
+    expect(regionAction(true, false, 1, true)).toBe('visible')
+    expect(regionAction(true, false, 1, false)).toBe('release')
+    expect(regionAction(true, true, 1, false)).toBe('release')
+    expect(regionAction(true, false, 0, false)).toBe('release')
   })
 })
 

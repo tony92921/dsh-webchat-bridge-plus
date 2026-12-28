@@ -99,6 +99,8 @@ export const ERROR_CODES = [
   'WORK_HISTORY_NOT_SAVED',
   'WORK_IMPORT_CANCELED',
   'TRANSFER_PREFERENCES_UNAVAILABLE',
+  /** A plugin preference outside transfer settings could not be saved. */
+  'PLUGIN_SETTINGS_UNAVAILABLE',
   // Additions (documented; each covers a failure the required set cannot name).
   /** Bytes are not valid UTF-8, or a file read failed before decoding. */
   'INVALID_ENCODING',

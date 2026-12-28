@@ -6,6 +6,8 @@ Sign in on the embedded official webpage and expand its sidebar. **Web conversat
 
 在内嵌官方网页登录并展开网页侧栏后，DSH 项目会话下方会显示「网页会话」。支持标题搜索、点击打开和手动刷新。「从网页加载更多」只在你点击时滚动网页版历史容器，由网站自己的正常界面继续加载；稍后自动读取更新列表。搜索只覆盖已加载条目。
 
+The plugin detail page's **Settings** tab has a **Use the DSH sidebar for web conversations / 用 DSH 侧栏显示网页会话** switch (on by default). Turning it off immediately removes the plugin's web-conversation region from the DSH sidebar and restores DSH's own project/work-session area there; the website keeps its own sidebar. The choice is local to this browser profile.
+
 ## Boundaries
 
 - The list reflects the **loaded webpage sidebar**, not a full account export. Folded pinned groups or unloaded server-side entries may be missing. The number shown is the loaded entry count, not a claimed remote total.

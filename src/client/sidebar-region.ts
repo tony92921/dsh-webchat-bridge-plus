@@ -69,12 +69,19 @@ export const REGION_ATTRIBUTE = 'data-dshcb-region'
  * @param chat - whether the chat panel is the active main panel.
  * @param collapsed - whether the host reports the sidebar as the 56px rail.
  * @param regions - how many host region anchors were found.
+ * @param useDshSidebar - whether the reader enabled the DSH-sidebar conversation list.
  * @returns `visible` takes the slot, `hidden` keeps it out of sight, `idle`
  * leaves everything exactly as it is, `release` hands the slot back.
  */
-export function regionAction(chat: boolean, collapsed: boolean, regions: number): 'visible' | 'hidden' | 'idle' | 'release' {
-  // Leaving chat mode is the only reason to throw the list away.
-  if (!chat) return 'release'
+export function regionAction(
+  chat: boolean,
+  collapsed: boolean,
+  regions: number,
+  useDshSidebar = true,
+): 'visible' | 'hidden' | 'idle' | 'release' {
+  // Leaving chat mode or turning off the DSH-sidebar list hands the slot back.
+  // The website sidebar remains available in both cases.
+  if (!chat || !useDshSidebar) return 'release'
   // A host re-render unmounts and remounts the region, so for a tick or two the
   // anchor simply is not there. Treating that as "this host has no such slot"
   // disposed the list and built another — which is exactly what "the titles start

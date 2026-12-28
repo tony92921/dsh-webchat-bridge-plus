@@ -74,6 +74,7 @@ interface ArchiveError {
 | `FILE_READ_FAILED` | 选中的文件读不出来 |
 | `NAVIGATION_UNAVAILABLE` | 宿主布局服务拒绝或不存在 |
 | `UNEXPECTED` | 无更精确分类的失败，同样不含输入数据 |
+| `PLUGIN_SETTINGS_UNAVAILABLE` | 插件设置无法写入浏览器存储或写入后无法读回确认；当前运行仍采用新选择 |
 | `DESKTOP_REQUIRED` | 桌面 Browser bridge 缺失或已释放 |
 | `WEB_LOAD_FAILED` | guest 申请、加载或渲染失败 |
 | `WEB_NAVIGATION_BLOCKED` | 弹窗请求或已观察的页面离开支持站点；不是网络拦截保证 |
@@ -526,6 +527,14 @@ interface ArchiveRepository {
 教训有两层：**其一**，跨编码读取（这里的 zigzag、V8 结构化克隆头）必须先用一个已知值反证解码器，否则"看起来不合理的大数字"其实是解码错误。**其二**，把这种未证实的数字当场报给用户"少了将近一半"，比不说更糟——比对必须在同一套可信数值上做，做不到就先说做不到。
 
 **回归测试（`tests/capture-preset.test.ts`）**：默认模式被预选中；已知 id 可切换、不在名单里的 id 被拒；名单读不到时仍进入 `ready` 且 `presetId` 为空、`presetError` 有值；信封携带合法 preset、缺省时键不存在、非法 id 与多余键被拒（snapshot 经真实 `buildWebImport` 生成，不用手写假数据）。
+
+**DSH 侧栏网页会话显示开关（1.2.2）**
+
+- 设置页新增第二个勾选框「用 DSH 侧栏显示网页会话 / Use the DSH sidebar for web conversations」，默认开启（与之前行为一致）。勾选时聊天模式继续用网页「网页会话」列表替换 DSH 原生项目/会话区域；取消勾选后立即释放该区域：插件容器和 host 区域上的 `data-dshcb-region-replaced` 标记一起移除，`regionArea` 恢复显示 DSH 自己的项目与工作会话内容。再次勾选时按当前 `regionAction` 规则重新建立区域，无需刷新页面。切换「聊天 / 工作」、新建网页对话入口与历史镜像逻辑不变。
+- 状态：新增 `src/storage/sidebar-preference.ts`，使用浏览器 localStorage key `dsh-webchat-bridge-plus.use-dsh-sidebar.v1`（`'false'` 表示关闭，缺省/其他值表示开启）。`createDshSidebarPreferenceStore()` 提供 `getSnapshot()`、`subscribe()`、`setEnabled()`；设置页组件与 `installDesktopLayout` 共享同一个 store 实例，修改后既更新内存并通知订阅者，也执行 `setItem` + `getItem` 读回确认。写入失败时本次运行仍采用新选择，设置页显示 `PLUGIN_SETTINGS_UNAVAILABLE`，重启后可能恢复旧值。
+- `installDesktopLayout` 订阅该 store，并将 `sidebarPreference.getSnapshot()` 作为第四个参数传给 `regionAction(chat, collapsed, regions, useDshSidebar)`；`useDshSidebar === false` 在任意聊天/侧栏状态下返回 `release`，因此不会建立或保留插件侧栏区域。卸载时取消该订阅。历史监控的被动读取与快照逻辑不因此改变。
+- 设置页组件由 `LoginConsentSettings` 重命名为 `PluginSettings`，同时渲染登录保存开关和 DSH 侧栏显示开关，两个开关各有一段中英文提示；错误写入读回失败时在设置页显示错误横幅。
+- 回归测试：`tests/sidebar-preference.test.ts` 新增 4 个（默认开启、读取已存选择、写入/读回/通知、写入失败仍保留运行时选择并返回 `PLUGIN_SETTINGS_UNAVAILABLE`）；`tests/sidebar-region.test.ts` 增加关闭状态下 `release` 的判定；`tests/desktop-layout.test.ts` 检查订阅和第四参数接线；`tests/panel-render.test.tsx` 检查两个开关的默认/勾选状态及聊天区头部不再出现控件；`tests/client-bundle.test.ts` 检查设置页注入 carrier 与 sidebarPreference。
 
 **登录开关移入插件详情的设置页（1.2.1）**
 
