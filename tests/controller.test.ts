@@ -13,7 +13,10 @@ import { createPendingWorkImporter } from '../src/adapters/pending-work-importer
 import { ChatBridgeController } from '../src/client/state/controller'
 import { MemoryArchiveRepository } from '../src/storage/memory-repository'
 import { errCode, ok, type Result } from '../src/shared/errors'
-import type { ArchiveRepository } from '../src/shared/contracts'
+import type {
+  ArchiveRepository, WebCarrierPort, WebConversationCapture,
+} from '../src/shared/contracts'
+import type { CaptureReasoningStore } from '../src/storage/capture-reasoning'
 import { LIMITS } from '../src/shared/limits'
 import { expectOk, readFixture } from './helpers'
 
@@ -358,5 +361,74 @@ describe('navigation and work seam', () => {
     const before = controller.getSnapshot()
     expect(controller.getSnapshot()).toBe(before)
     expect(controller.getSnapshot().draft?.pasteText).toBe('draft text')
+  })
+})
+
+describe('capture reasoning preference wiring', () => {
+  it('reads the current setting when each capture starts and builds the matching archive', async () => {
+    let enabled = false
+    const seen: Array<{ captureReasoning?: boolean } | undefined> = []
+    const base = {
+      adapter: 'deepseek-dom-2026-10-01' as const,
+      url: 'https://chat.deepseek.com/a/chat/s/synthetic',
+      title: 'Synthetic reasoning capture',
+      scope: 'rendered-current-branch' as const,
+      completeness: 'partial' as const,
+    }
+    const captureFor = (withReasoning: boolean): WebConversationCapture => ({
+      ...base,
+      reasoning: withReasoning
+        ? { status: 'captured', messages: 1, steps: 1 }
+        : { status: 'disabled', messages: 0, steps: 0 },
+      messages: [
+        { id: 'u1', role: 'user', content: 'Question' },
+        withReasoning
+          ? { id: 'a1', role: 'assistant', content: 'Final answer', reasoningSteps: ['Step one'] }
+          : { id: 'a1', role: 'assistant', content: 'Final answer' },
+      ],
+    })
+    const carrier: WebCarrierPort = {
+      capability: { state: 'available', noteKey: 'capability.webCarrier.desktop' },
+      open: () => ok(undefined),
+      captureCurrent: vi.fn(async (_signal: AbortSignal, _progress?: unknown, options?: { captureReasoning?: boolean }) => {
+        seen.push(options)
+        return ok(captureFor(options?.captureReasoning === true))
+      }),
+      dispose: () => undefined,
+    }
+    const store: CaptureReasoningStore = {
+      getSnapshot: () => enabled,
+      subscribe: () => () => undefined,
+      setEnabled: (next) => { enabled = next; return ok(undefined) },
+    }
+    const controller = new ChatBridgeController({
+      openRepository: async () => ok(new MemoryArchiveRepository()),
+      navigation: createDshNavigationPort({ selectPanel: () => undefined }, 'dsh-webchat-bridge-plus'),
+      webCarrier: carrier,
+      captureReasoning: store,
+      createWorkImporter: repo => createPendingWorkImporter(repo),
+      download: () => undefined,
+      now: () => NOW,
+      newRequestId: () => 'capture-reasoning-request',
+    })
+
+    await controller.captureWebConversation()
+    expect(seen.at(-1)).toEqual({ captureReasoning: false })
+    const first = controller.getSnapshot().capture
+    expect(first?.phase).toBe('ready')
+    expect(first?.built?.snapshot.schemaVersion).toBe(3)
+    expect(first?.source?.reasoning).toEqual({ status: 'disabled', messages: 0, steps: 0 })
+
+    controller.closeWebCapture(true)
+    store.setEnabled(true)
+    await controller.captureWebConversation()
+    expect(seen.at(-1)).toEqual({ captureReasoning: true })
+    const second = controller.getSnapshot().capture
+    expect(second?.phase).toBe('ready')
+    const history = second?.built?.snapshot.history
+    if (history?.kind !== 'messages') throw new Error('missing captured history')
+    expect(history.messages[1]?.reasoningSteps).toEqual(['Step one'])
+    expect(second?.source?.reasoning).toEqual({ status: 'captured', messages: 1, steps: 1 })
+    controller.dispose()
   })
 })

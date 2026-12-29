@@ -129,6 +129,12 @@ describe('parseManualHistoryJson: rejected input', () => {
       [{ id: 'a', role: 'user', content: 'x', branch: 'b1' }],
     )), 'INVALID_HISTORY')
     expect(nested.path).toBe('messages[0].branch')
+
+    // Manual v1 stays strict; reasoningSteps belongs to the webpage capture format.
+    const reasoning = expectErr(parseManualHistoryJson(documentWith(
+      [{ id: 'a', role: 'assistant', content: 'x', reasoningSteps: ['step'] }],
+    )), 'INVALID_HISTORY')
+    expect(reasoning.path).toBe('messages[0].reasoningSteps')
   })
 
   it('rejects wrong field types and missing required fields', () => {

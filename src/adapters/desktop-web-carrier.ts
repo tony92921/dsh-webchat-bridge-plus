@@ -11,7 +11,7 @@
  */
 
 import type {
-  CapabilityStatus, CaptureProgress, WebCarrierPort, WebCarrierTarget, WebConversationCapture,
+  CapabilityStatus, CaptureProgress, WebCaptureOptions, WebCarrierPort, WebCarrierTarget, WebConversationCapture,
 } from '../shared/contracts'
 import { errCode, ok, type ArchiveError, type ErrorCode, type Result } from '../shared/errors'
 import { LEGACY_WEB_CAPTURE_CANCEL_KEYS, validateWebCapture, WEB_CAPTURE_CANCEL_KEY } from '../import/web-capture'
@@ -789,6 +789,7 @@ class DesktopWebCarrier implements PresentedWebCarrier {
   async captureCurrent(
     signal: AbortSignal,
     onProgress?: (progress: CaptureProgress) => void,
+    options: WebCaptureOptions = {},
   ): Promise<Result<WebConversationCapture>> {
     if (this.state.phase !== 'ready') {
       return errCode('WEB_CAPTURE_UNAVAILABLE', 'guest page read is unavailable')
@@ -869,7 +870,7 @@ class DesktopWebCarrier implements PresentedWebCarrier {
     ])
         if (stop.aborted) return captureCanceled()
         const outcome = await Promise.race([
-          this.guest.execute(currentConversationScript(staticOnly, WALK_BUDGET_MS), CAPTURE_TRANSPORT_TIMEOUT_MS),
+          this.guest.execute(currentConversationScript(staticOnly, WALK_BUDGET_MS, options.captureReasoning === true), CAPTURE_TRANSPORT_TIMEOUT_MS),
           aborted,
         ])
         if (stop.aborted) return captureCanceled()
@@ -922,6 +923,7 @@ class DesktopWebCarrier implements PresentedWebCarrier {
       const consistentSubset = second.value.messages.every(seen => {
         const prior = firstById.get(seen.id)
         return prior !== undefined && prior.role === seen.role && prior.content === seen.content
+          && JSON.stringify(prior.reasoningSteps ?? []) === JSON.stringify(seen.reasoningSteps ?? [])
       })
       return consistentSubset ? first
         : errCode('WEB_CAPTURE_CHANGED', 'rendered conversation changed between reads')

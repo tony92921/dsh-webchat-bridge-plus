@@ -39,6 +39,7 @@
 | 网页历史侧栏 | 项目列表下面显示已加载网页会话，可搜索标题、点击打开、刷新及加载更多。 |
 | 一键转工作 | 核对来源、选择目标工作区并开启快捷转换后，后续点击即可自动导入。 |
 | 原生历史上下文 | 问答及来源直接保存到新工作会话中，输入框保持空白，直接提出下一条工作任务。 |
+| 深度思考内容 | 开启插件设置「采集深度思考内容」后，网页采集会临时展开每条助手回复的思考折叠区，按顺序读取全部片段并恢复原状态；导入工作会话后，每段思考独立显示并与最终回答分开。默认关闭。 |
 | 独立聊天档案 | 本地档案位于项目会话下方，可搜索、重命名、导出和删除。 |
 | 手动导入 | 支持 UTF-8 `.txt`、`.md`、插件历史 JSON 和插件档案 JSON。 |
 
@@ -65,8 +66,8 @@ npm 包内已包含构建产物，安装时不需要构建授权，也不需要�
 
 | 平台 | 下载文件 | 状态 |
 | --- | --- | --- |
-| Windows | `dsh-webchat-bridge-plus-1.1.0.tgz` | 此前用户已确认转工作可用；新增网页列表尚待桌面实测。 |
-| macOS Apple Silicon / Intel | `dsh-webchat-bridge-plus-1.1.0-macos.zip` | 已完成源码适配和打包，尚未实机验证。 |
+| Windows | `dsh-webchat-bridge-plus-1.3.0.tgz` | 此前用户已确认转工作可用；新增网页列表尚待桌面实测。 |
+| macOS Apple Silicon / Intel | `dsh-webchat-bridge-plus-1.3.0-macos.zip` | 已完成源码适配和打包，尚未实机验证。 |
 
 ### Windows
 
@@ -74,7 +75,7 @@ npm 包内已包含构建产物，安装时不需要构建授权，也不需要�
 
 ```powershell
 $dsh = Join-Path $env:LOCALAPPDATA 'Programs\DeepSeek Harness\resources\runtime\cli\bin\dsh.cmd'
-$package = Join-Path $env:USERPROFILE 'Downloads\dsh-webchat-bridge-plus-1.1.0.tgz'
+$package = Join-Path $env:USERPROFILE 'Downloads\dsh-webchat-bridge-plus-1.3.0.tgz'
 & $dsh plugin --profile desktop add $package
 ```
 
@@ -100,12 +101,12 @@ $package = Join-Path $env:USERPROFILE 'Downloads\dsh-webchat-bridge-plus-1.1.0.t
 
 调试好的插件是一个便携包，直接拷到另一台电脑即可安装：
 
-1. 拷贝 `dsh-webchat-bridge-plus-1.1.0.tgz` 到目标电脑。
+1. 拷贝 `dsh-webchat-bridge-plus-1.3.0.tgz` 到目标电脑。
 2. 目标电脑先启动一次官方 DSH 完成初始化，再完全退出（包括托盘后台），用同样的 CLI 安装：
 
 ```powershell
 $dsh = Join-Path $env:LOCALAPPDATA 'Programs\DeepSeek Harness\resources\runtime\cli\bin\dsh.cmd'
-& $dsh plugin --profile desktop add '<tgz 路径>\dsh-webchat-bridge-plus-1.1.0.tgz'
+& $dsh plugin --profile desktop add '<tgz 路径>\dsh-webchat-bridge-plus-1.3.0.tgz'
 ```
 
 3. 重新打开 DSH，在侧栏选择「聊天」进入面板。
@@ -116,7 +117,7 @@ $dsh = Join-Path $env:LOCALAPPDATA 'Programs\DeepSeek Harness\resources\runtime\
 ## 使用
 
 1. 在新会话上方选择「聊天」（左边为「工作」，右侧为「聊天」）。
-2. 在内嵌官方网页完成登录，展开网页侧栏；DSH 侧栏「网页会话」会自动显示网页已加载列表，点击即可打开。可搜索标题，点击「从网页加载更多」继续载入。插件详情页「设置」中的「用 DSH 侧栏显示网页会话」默认开启；关闭后 DSH 侧栏不再显示这份网页列表，保留自己的项目与工作会话内容，网页仍使用自己的侧栏。
+2. 在内嵌官方网页完成登录，展开网页侧栏；DSH 侧栏「网页会话」会自动显示网页已加载列表，点击即可打开。可搜索标题，点击「从网页加载更多」继续载入。插件详情页「设置」中的「用 DSH 侧栏显示网页会话」默认开启；关闭后 DSH 侧栏不再显示这份网页列表，保留自己的项目与工作会话内容，网页仍使用自己的侧栏。同一「设置」中的「采集深度思考内容」默认关闭；开启后采集会只点击已识别的思考折叠标题，展开读取全部片段后恢复原来的展开/收起状态。
 3. 点击「转为工作」，预览正文、选择已有工作区，确认采集范围及上下文提示。
 4. 点击确认后，插件保存来源并创建带历史上下文的工作会话。接着输入工作任务即可，无需再把历史发送一次。
 5. 勾选记住目标并开启一键转换后，下次点击「一键转工作」即可完成同样流程；仍可「预览后转换」或在「转换设置」中关闭快捷模式。
@@ -128,6 +129,7 @@ $dsh = Join-Path $env:LOCALAPPDATA 'Programs\DeepSeek Harness\resources\runtime\
 - **DSH 侧栏可显示网页已加载的标题和链接，每 3 秒刷新。** 可在插件详情页「设置」中关闭「用 DSH 侧栏显示网页会话」，关闭后 DSH 只保留原项目/会话侧栏，网页列表不再出现在 DSH 侧栏；该选择保存在本机浏览器存储。折叠分组或尚未加载的记录可能缺失；计数是已加载条目数。列表仅在本次运行保留，消息正文仅在明确导入或转换时保存。网页加载失败、登出或结构不支持时会清空列表并提示。
 
 - **采集当前已渲染分支，标记为 partial。** 长对话中尚未渲染的消息、其他分支及附件原文不会自动补全；转换前可预览核对。
+- **深度思考内容默认不采集。** 开启「采集深度思考内容」后，采集器只会临时展开网页的思考折叠区，按顺序读取 `.ds-think-content` 片段并在读取后恢复原状态；设置关闭时不会点击任何网页控件。检测到思考区域但网页结构不支持时会明确提示，不会伪造内容。思考片段与最终回答分开保存，导入工作会话后每段思考作为独立折叠项显示；单条助手消息最多 64 段。
 - 网页采集限定已核对的前端版本。网页升级、生成中、有未发送草稿或内容变化时，转换会停止并提示处理。
 - 首次网页登录由你在官方页面完成。**登录默认不保存**：在插件详情页的「设置」标签中勾选「保存登录状态」后才开始保存，取消勾选立即停止并清除已保存的登录；勾选与取消都即时生效，不等定时。启用后登录写入本机会话快照（`~/.dsh/dsh-webchat-bridge-plus/session.json`，保留一代 `.bak`），**DSH 重启后保持登录**。壳层每次运行都会重建 guest 分区（`dsh-sidebar-browser-<uuid>`），因此登录不能依赖分区持久化。快照只覆盖官方站点（`chat.deepseek.com`）的站点存储与页面可见 cookie：采集只查询该站点、按域名过滤，且在三处（采集、读快照、恢复）都剔除 HttpOnly cookie。宿主会把访客的 `lease + partition` 绑定到已认证的宿主会话，保存 / 恢复 / 清除请求必须与这条绑定一致；旧宿主若无法核验宿主会话与分区归属，则拒绝这些操作（网页聊天仍可用，只是登录持久化关闭）。
 - 不读取或复制登录凭据到 DSH 会话、模型输入或导出文件；聊天区挂载壳层原生浏览器 guest（真实 `<webview>`，页面真实渲染、中文输入法直接可用，不再有帧流/输入转发覆盖层）。选择并导入工作会话后，才使用目标工作区的正常能力。
@@ -167,7 +169,7 @@ python scripts/pack-macos.py
 
 源码、测试、夹具和打包脚本保留在仓库中；`node_modules/`、`lib/`、缓存及 `dist/` 构建产物不提交。发布包从 GitHub Releases 下载。
 
-当前发布检查：**27 个测试文件 / 415 个用例通过**，类型检查、lint 和构建通过。测试包含合成 DOM 与服务替身，不能代替 Electron 或 macOS 实机验收。详见 [发布检查](./docs/RELEASE-1.0.0.md)。
+当前发布检查：**32 个测试文件 / 506 个用例通过**，类型检查、lint 和构建通过。测试包含合成 DOM 与服务替身；1.3.0 的深度思考采集另在 Windows DSH 桌面版做过鼠标实机验收（见 [PAGE-CAPTURE](./docs/PAGE-CAPTURE.md) 与 [HANDOFF](./HANDOFF.md)），但不能代替 macOS 实机验收。
 
 ## 许可与致谢
 

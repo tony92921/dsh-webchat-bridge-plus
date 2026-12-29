@@ -48,6 +48,7 @@ import { safeExportFileName } from '../../import/title'
 import type { DshChatBridgeLocaleKey } from '../locales'
 import { withoutKeys } from './immutable'
 import { TRANSFER_POLICY, type TransferPreferences, type TransferPreferenceStore } from '../../storage/transfer-preferences'
+import type { CaptureReasoningStore } from '../../storage/capture-reasoning'
 
 /** Which surface the panel header currently represents. */
 export type PanelMode = 'chat' | 'work'
@@ -207,6 +208,8 @@ export interface ChatBridgeDeps {
   /** Web carrier seam, owned for the controller lifetime. */
   webCarrier: WebCarrierPort
   transferPreferences?: TransferPreferenceStore
+  /** Opt-in preference for collecting collapsible thinking content. */
+  captureReasoning?: CaptureReasoningStore
   /** Build the work-import seam for a repository. */
   createWorkImporter(repository: ArchiveRepository): WorkImportPort
   /** Persist one export to the user's disk. */
@@ -636,7 +639,7 @@ export class ChatBridgeController {
           const current = this.state.capture
           if (current === undefined) return
           this.patch({ capture: { ...current, progress } })
-        })
+        }, { captureReasoning: this.deps.captureReasoning?.getSnapshot() === true })
       if (abort.signal.aborted || this.state.capture?.id !== id || this.disposed) return
       if (captured.ok) source = captured.value
       built = captured.ok ? await buildWebImport(captured.value, this.deps.now()) : captured

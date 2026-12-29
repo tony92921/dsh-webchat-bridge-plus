@@ -75,8 +75,16 @@ const ROOT_KEYS = ['format', 'schemaVersion', 'title', 'source', 'completeness',
 const SOURCE_KEYS = ['url', 'conversationId'] as const
 /** Fields of one message. */
 const MESSAGE_KEYS = ['id', 'role', 'content', 'createdAt', 'model', 'attachments'] as const
+/** Web-capture messages may additionally carry ordered thinking fragments. */
+const MESSAGE_KEYS_WITH_REASONING = [...MESSAGE_KEYS, 'reasoningSteps'] as const
 /** Fields of one attachment entry. */
 const ATTACHMENT_KEYS = ['name', 'mimeType', 'sizeBytes', 'availability'] as const
+
+/** Internal parser switches; manual v1 documents keep rejecting unknown fields. */
+export interface ParseManualHistoryOptions {
+  /** Allow `reasoningSteps` on assistant messages (web-capture validation only). */
+  allowReasoningSteps?: boolean
+}
 
 /** A parsed, validated manual-history document. */
 export interface ParsedManualHistory {
@@ -125,7 +133,7 @@ function safeParse(text: string): Result<unknown> {
  * @param text - the document text (already decoded from UTF-8).
  * @returns the validated history or a precise error.
  */
-export function parseManualHistoryJson(text: string): Result<ParsedManualHistory> {
+export function parseManualHistoryJson(text: string, options: ParseManualHistoryOptions = {}): Result<ParsedManualHistory> {
   const bytes = utf8ByteLength(text)
   if (bytes > LIMITS.manualInputBytes) {
     return errCode('INPUT_TOO_LARGE', 'input exceeds the manual-input byte limit', {
@@ -173,7 +181,7 @@ export function parseManualHistoryJson(text: string): Result<ParsedManualHistory
   if (!source.ok) return source
   const completeness = parseCompleteness(root.completeness)
   if (!completeness.ok) return completeness
-  const messages = parseMessages(root.messages)
+  const messages = parseMessages(root.messages, options.allowReasoningSteps === true)
   if (!messages.ok) return messages
 
   const result: ParsedManualHistory = {
@@ -251,7 +259,7 @@ function parseCompleteness(value: unknown): Result<'user-supplied' | 'partial'> 
  * @param value - raw `messages` value.
  * @returns the validated messages in source order.
  */
-function parseMessages(value: unknown): Result<ImportedMessage[]> {
+function parseMessages(value: unknown, allowReasoningSteps: boolean): Result<ImportedMessage[]> {
   const array = requiredArray(value, 'messages')
   if (!array.ok) return array
   if (array.value.length > LIMITS.maxMessages) {
@@ -263,7 +271,7 @@ function parseMessages(value: unknown): Result<ImportedMessage[]> {
   const messages: ImportedMessage[] = []
   const seenIds = new Map<string, number>()
   for (let index = 0; index < array.value.length; index += 1) {
-    const result = parseMessage(array.value[index], index)
+    const result = parseMessage(array.value[index], index, allowReasoningSteps)
     if (!result.ok) return result
     const message = result.value
     const previous = seenIds.get(message.id)
@@ -285,12 +293,12 @@ function parseMessages(value: unknown): Result<ImportedMessage[]> {
  * @param index - position in the source array, used for field paths.
  * @returns the validated message or an error.
  */
-function parseMessage(value: unknown, index: number): Result<ImportedMessage> {
+function parseMessage(value: unknown, index: number, allowReasoningSteps: boolean): Result<ImportedMessage> {
   const path = `messages[${index}]`
   if (!isPlainObject(value)) {
     return errCode('INVALID_HISTORY', 'message must be an object', { path })
   }
-  const known = rejectUnknownKeys(value, MESSAGE_KEYS, path)
+  const known = rejectUnknownKeys(value, allowReasoningSteps ? MESSAGE_KEYS_WITH_REASONING : MESSAGE_KEYS, path)
   if (!known.ok) return known
 
   const id = requiredString(value.id, `${path}.id`, LIMITS.maxMessageIdLength)
@@ -314,12 +322,61 @@ function parseMessage(value: unknown, index: number): Result<ImportedMessage> {
   }
   const attachments = parseAttachments(value.attachments, path)
   if (!attachments.ok) return attachments
+  const reasoningSteps = allowReasoningSteps
+    ? parseReasoningSteps(value.reasoningSteps, path, role.value)
+    : ok(undefined)
+  if (!reasoningSteps.ok) return reasoningSteps
 
   const message: ImportedMessage = { id: id.value, role: role.value, content: value.content }
   if (createdAt.value !== undefined) message.createdAt = createdAt.value
   if (model.value !== undefined) message.model = model.value
   if (attachments.value !== undefined) message.attachments = attachments.value
+  if (reasoningSteps.value !== undefined) message.reasoningSteps = reasoningSteps.value
   return ok(message)
+}
+
+/**
+ * Validate optional ordered thinking fragments on an assistant message.
+ * @param value - raw `reasoningSteps` field.
+ * @param messagePath - parent message path for field errors.
+ * @param role - message role; thinking belongs only to assistant rows.
+ * @returns the steps, `undefined`, or an error.
+ */
+function parseReasoningSteps(
+  value: unknown,
+  messagePath: string,
+  role: MessageRole,
+): Result<string[] | undefined> {
+  const array = optionalArray(value, `${messagePath}.reasoningSteps`)
+  if (!array.ok) return array
+  if (array.value === undefined) return ok(undefined)
+  if (role !== 'assistant') {
+    return errCode('INVALID_HISTORY', 'reasoning steps are allowed only on assistant messages', {
+      path: `${messagePath}.reasoningSteps`,
+    })
+  }
+  if (array.value.length > LIMITS.maxReasoningStepsPerMessage) {
+    return errCode('INPUT_TOO_LARGE', 'reasoning step count exceeds the configured limit', {
+      path: `${messagePath}.reasoningSteps`,
+      detail: { limit: LIMITS.maxReasoningStepsPerMessage, actual: array.value.length },
+    })
+  }
+  if (array.value.length === 0) {
+    return errCode('INVALID_HISTORY', 'reasoning steps must not be empty when present', {
+      path: `${messagePath}.reasoningSteps`,
+    })
+  }
+  const steps: string[] = []
+  for (let index = 0; index < array.value.length; index += 1) {
+    const step = array.value[index]
+    if (typeof step !== 'string' || step.trim() === '') {
+      return errCode('INVALID_HISTORY', 'reasoning step must be a non-empty string', {
+        path: `${messagePath}.reasoningSteps[${index}]`,
+      })
+    }
+    steps.push(step)
+  }
+  return ok(steps)
 }
 
 /**

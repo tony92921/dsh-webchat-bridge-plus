@@ -25,6 +25,7 @@ const CAPTURE: WebConversationCapture = {
   title: 'Captured conversation',
   scope: 'rendered-current-branch',
   completeness: 'partial',
+  reasoning: { status: 'disabled', messages: 0, steps: 0 },
   messages: [
     { id: 'm1', role: 'user', content: 'first' },
     { id: 'm2', role: 'assistant', content: 'second' },

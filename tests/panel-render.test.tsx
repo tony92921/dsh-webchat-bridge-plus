@@ -21,22 +21,26 @@ import { describe, expect, it, vi } from 'vitest'
 vi.mock('@deepseek-ai/dsh-client-ui-primitives', () => ({
   IconPaperPlaneOutlineRegular: () => null,
 }))
-import { buildImport } from '../src/import/build-snapshot'
+import { buildImport, buildWebImport } from '../src/import/build-snapshot'
 import { createDshNavigationPort } from '../src/adapters/dsh-navigation'
 import { createPendingWebCarrier } from '../src/adapters/pending-web-carrier'
 import { createPendingWorkImporter } from '../src/adapters/pending-work-importer'
 import type { PresentedWebCarrier } from '../src/adapters/desktop-web-carrier'
 import { ChatBridgePanel, type ChatBridgePanelProps } from '../src/client/components/ChatBridgePanel'
 import { PluginSettings } from '../src/client/components/PluginSettings'
+import { ArchiveDetail } from '../src/client/components/ArchiveDetail'
+import { MessagesView } from '../src/client/components/MessagesView'
+import { WebCaptureDialog } from '../src/client/components/WebCaptureDialog'
 import { WebChatActions } from '../src/client/components/WebChat'
 import { en } from '../src/client/locales/en'
 import { zh } from '../src/client/locales/zh'
 import { ChatBridgeController } from '../src/client/state/controller'
 import { BRIDGE_BUILD } from '../src/shared/import-diagnostics'
-import type { ArchiveRepository } from '../src/shared/contracts'
+import type { ArchiveRepository, WebConversationCapture } from '../src/shared/contracts'
 import { ok, type Result } from '../src/shared/errors'
 import { MemoryArchiveRepository } from '../src/storage/memory-repository'
 import type { DshSidebarPreferenceStore } from '../src/storage/sidebar-preference'
+import type { CaptureReasoningStore } from '../src/storage/capture-reasoning'
 import { expectOk, readFixture } from './helpers'
 
 /**
@@ -250,8 +254,17 @@ function makeSidebarPreference(enabled: boolean): DshSidebarPreferenceStore {
   }
 }
 
+/** A reasoning-capture preference stub for rendering the settings page. */
+function makeCaptureReasoning(enabled: boolean): CaptureReasoningStore {
+  return {
+    getSnapshot: () => enabled,
+    subscribe: () => () => {},
+    setEnabled: () => ok(undefined),
+  }
+}
+
 describe('plugin settings placement', () => {
-  it('keeps both plugin switches in the settings tab, not the chat panel header', () => {
+  it('keeps all plugin switches in the settings tab, not the chat panel header', () => {
     const carrier = makeLoginCarrier(false)
     const header = renderToStaticMarkup(<WebChatActions t={makeT()} carrier={carrier} />)
     expect(header).not.toContain('type="checkbox"')
@@ -259,24 +272,98 @@ describe('plugin settings placement', () => {
     expect(header).not.toContain('Use the DSH sidebar for web conversations')
 
     const settings = renderToStaticMarkup(<PluginSettings t={makeT()} view="page" carrier={carrier}
-      sidebarPreference={makeSidebarPreference(false)} />)
+      sidebarPreference={makeSidebarPreference(false)} captureReasoning={makeCaptureReasoning(false)} />)
     expect(settings).toContain('data-dsh-chat-bridge="plugin-settings"')
     expect(settings).toContain('data-setting="save-login"')
     expect(settings).toContain('data-setting="use-dsh-sidebar"')
+    expect(settings).toContain('data-setting="capture-reasoning"')
     expect(settings).toContain('Save login')
     expect(settings).toContain('Keep the website login on this device')
     expect(settings).toContain('Use the DSH sidebar for web conversations')
     expect(settings).toContain('in place of the website sidebar')
+    expect(settings).toContain('Capture deep-thinking content')
+    expect(settings).toContain('clicks only recognized thinking-area headers')
     expect(settings).not.toMatch(/<input[^>]*checked/)
   })
 
-  it('shows both stored choices as checked and renders nothing for the summary view', () => {
+  it('shows all three stored choices as checked and renders nothing for the summary view', () => {
     const carrier = makeLoginCarrier(true)
     const sidebarPreference = makeSidebarPreference(true)
+    const captureReasoning = makeCaptureReasoning(true)
     const settings = renderToStaticMarkup(<PluginSettings t={makeT()} view="page" carrier={carrier}
-      sidebarPreference={sidebarPreference} />)
-    expect(settings.match(/<input[^>]*checked=""/g)).toHaveLength(2)
+      sidebarPreference={sidebarPreference} captureReasoning={captureReasoning} />)
+    expect(settings.match(/<input[^>]*checked=""/g)).toHaveLength(3)
     expect(renderToStaticMarkup(<PluginSettings t={makeT()} view="summary" carrier={carrier}
-      sidebarPreference={sidebarPreference} />)).toBe('')
+      sidebarPreference={sidebarPreference} captureReasoning={captureReasoning} />)).toBe('')
+  })
+})
+
+describe('deep-thinking display', () => {
+  const capture: WebConversationCapture = {
+    adapter: 'deepseek-dom-2026-10-01',
+    url: 'https://chat.deepseek.com/a/chat/s/synthetic',
+    title: 'Synthetic reasoning',
+    scope: 'rendered-current-branch',
+    completeness: 'partial',
+    reasoning: { status: 'captured', messages: 1, steps: 2 },
+    messages: [
+      { id: 'u1', role: 'user', content: 'Question' },
+      { id: 'a1', role: 'assistant', content: 'Final answer text',
+        reasoningSteps: ['First thinking fragment', 'Second thinking fragment'] },
+    ],
+  }
+
+  it('renders each thinking fragment separately before the final answer', () => {
+    const html = renderToStaticMarkup(<MessagesView t={makeT()} page={1} pageSize={50}
+      onPage={() => undefined} messages={capture.messages} />)
+    expect(html.match(/<details/g)).toHaveLength(2)
+    expect(html).toContain('Deep thinking')
+    expect(html).toContain('Thinking fragment 1')
+    expect(html).toContain('First thinking fragment')
+    expect(html).toContain('Thinking fragment 2')
+    expect(html).toContain('Second thinking fragment')
+    expect(html.indexOf('Thinking fragment 1')).toBeLessThan(html.indexOf('Final answer'))
+    expect(html.indexOf('Final answer')).toBeLessThan(html.indexOf('Final answer text'))
+  })
+
+  it('shows capture status and per-message thinking in the capture review', async () => {
+    const built = expectOk(await buildWebImport(capture))
+    const html = renderToStaticMarkup(<WebCaptureDialog t={makeT()}
+      controller={{} as ChatBridgeController}
+      capture={{
+        id: 'capture-1', phase: 'ready', title: capture.title, acceptedScope: true,
+        acceptContext: true, workspaceId: 'w1', workspaces: [{ id: 'w1', title: 'Synthetic', path: '/synthetic' }],
+        built, source: capture, removedIds: [],
+      }} />)
+    expect(html).toContain('Captured 2 thinking fragment(s) from 1 assistant reply')
+    expect(html).toContain('Thinking fragment 1')
+    expect(html).toContain('First thinking fragment')
+    expect(html).toContain('Final answer text')
+  })
+
+  it('shows the reasoning report and reasoning rows in archive detail', async () => {
+    const snapshot = expectOk(await buildWebImport(capture)).snapshot
+    const html = renderToStaticMarkup(<ArchiveDetail t={makeT()}
+      detail={{ phase: 'ready', snapshot, page: 1 }}
+      onRename={() => undefined} onDelete={() => undefined} onExportOriginal={() => undefined}
+      onExportDocument={() => undefined} onToWork={() => undefined} onPage={() => undefined} />)
+    expect(html).toContain('Deep thinking')
+    expect(html).toContain('Captured 2 thinking fragment(s) from 1 assistant reply')
+    expect(html).toContain('First thinking fragment')
+  })
+
+  it('shows the live thinking count and omits the intermediate gap warning while loading', () => {
+    const html = renderToStaticMarkup(<WebCaptureDialog t={makeT()}
+      controller={{} as ChatBridgeController}
+      capture={{
+        id: 'loading-1', phase: 'loading', title: '', acceptedScope: false,
+        progress: {
+          collected: 13, seen: 19, blank: 6, reasoningSteps: 4, step: 37,
+          height: 0, atBottom: false, elapsedMs: 5600,
+        },
+      }} />)
+    expect(html).toContain('13 captured (including 4 deep-thinking item(s))')
+    expect(html).not.toContain('missing in between')
+    expect(html).not.toContain('progressGap')
   })
 })

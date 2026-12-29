@@ -21,6 +21,22 @@ export type ManualFormat = 'json' | 'text' | 'markdown'
 /** Where the archive came from, in the vocabulary of this stage. */
 export type SourceKind = 'manual-json' | 'manual-text' | 'manual-markdown' | 'web-dom'
 
+/** How a webpage capture dealt with the collapsible thinking area. */
+export type WebReasoningStatus = 'captured' | 'partial' | 'none' | 'unsupported' | 'disabled'
+
+/**
+ * Capture-level report about thinking content.
+ *
+ * `messages` and `steps` describe what the page walk read, not what survives a
+ * later preview removal. Keeping the page fact separate lets an archive be
+ * narrowed without turning "the page had no thinking" into a false claim.
+ */
+export interface WebReasoningCapture {
+  status: WebReasoningStatus
+  messages: number
+  steps: number
+}
+
 /** An explicit capture of the rendered current branch; never a full remote-history claim. */
 export interface WebConversationCapture {
   adapter: 'deepseek-dom-2026-10-01'
@@ -29,6 +45,13 @@ export interface WebConversationCapture {
   scope: 'rendered-current-branch'
   completeness: 'partial'
   messages: ImportedMessage[]
+  /** Required by the current capture format; absent only in legacy v2 archives. */
+  reasoning?: WebReasoningCapture
+}
+
+/** Current webpage capture: reasoning handling is always reported explicitly. */
+export interface CurrentWebConversationCapture extends WebConversationCapture {
+  reasoning: WebReasoningCapture
 }
 
 /**
@@ -48,6 +71,8 @@ export interface CaptureProgress {
   seen: number
   /** Rows mounted but never hydrated; the reader records these with a placeholder. */
   blank: number
+  /** Deep-thinking fragments captured so far (0 when the setting is off). */
+  reasoningSteps: number
   /** Scroll steps taken. */
   step: number
   /** Scroll container height in pixels, so the reader can gauge what is left. */
@@ -101,6 +126,8 @@ export interface ImportedMessage {
   model?: string
   /** Attachment metadata, when present. No attachment body is ever stored. */
   attachments?: ImportedAttachment[]
+  /** Ordered thinking fragments from an assistant reply; never part of the final answer. */
+  reasoningSteps?: string[]
 }
 
 /** Structured history: a single linear message list, no branches. */
@@ -134,12 +161,14 @@ export interface SnapshotSource {
     adapter: WebConversationCapture['adapter']
     scope: WebConversationCapture['scope']
     capturedAt: string
+    /** Present on schema v3 webpage captures. */
+    reasoning?: WebReasoningCapture
   }
 }
 
-/** Local archive: v1 manual inputs; v2 explicitly scoped webpage captures. */
+/** Local archive: v1 manual inputs; v2 legacy webpage captures; v3 captures with reasoning reporting. */
 export interface ChatSnapshot {
-  schemaVersion: 1 | 2
+  schemaVersion: 1 | 2 | 3
   /** Plugin-generated local UUID. Never derived from the source. */
   archiveId: string
   /** Digest of the original import content; independent of `archiveId`. */
@@ -260,8 +289,15 @@ export interface WebCarrierPort {
   captureCurrent?(
     signal: AbortSignal,
     onProgress?: (progress: CaptureProgress) => void,
+    options?: WebCaptureOptions,
   ): Promise<Result<WebConversationCapture>>
   dispose(): void
+}
+
+/** Options for one user-triggered webpage capture. */
+export interface WebCaptureOptions {
+  /** Read the page's collapsed thinking areas and restore each row after reading. */
+  captureReasoning?: boolean
 }
 
 /** A request to turn one archive into a work session. One request per click. */

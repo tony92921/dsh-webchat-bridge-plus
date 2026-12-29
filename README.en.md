@@ -39,6 +39,7 @@ Discuss an idea, analyze a problem, or plan a solution in DeepSeek web chat. The
 | Web history sidebar | Loaded website conversations appear below projects. Search titles, open a conversation, refresh, or load more. |
 | One-click import | After reviewing the scope, selecting a workspace, and enabling quick transfer, later clicks import automatically. |
 | Native history context | Questions, answers, and provenance are saved directly in a new work session. The input stays empty for your next task. |
+| Deep-thinking content | After enabling **Capture deep-thinking content** in plugin settings, webpage capture briefly expands each assistant reply's thinking area, reads every fragment in order, then restores the original state. Imported work sessions show each fragment as a separate disclosure beside the final answer. Off by default. |
 | Separate local archives | Archives appear below project conversations and support search, rename, export, and deletion. |
 | Manual import | UTF-8 `.txt`, `.md`, plugin history JSON, and plugin archive JSON are supported. |
 
@@ -65,8 +66,8 @@ Download a package from the [latest release](https://github.com/tony92921/dsh-we
 
 | Platform | File | Status |
 | --- | --- | --- |
-| Windows | `dsh-webchat-bridge-plus-1.1.0.tgz` | Work import was confirmed in earlier versions; the new web list still needs desktop validation. |
-| macOS Apple Silicon / Intel | `dsh-webchat-bridge-plus-1.1.0-macos.zip` | Source adaptation and packaging are complete; not tested on a Mac. |
+| Windows | `dsh-webchat-bridge-plus-1.3.0.tgz` | Work import was confirmed in earlier versions; the new web list still needs desktop validation. |
+| macOS Apple Silicon / Intel | `dsh-webchat-bridge-plus-1.3.0-macos.zip` | Source adaptation and packaging are complete; not tested on a Mac. |
 
 ### Windows
 
@@ -74,7 +75,7 @@ Launch official DSH once to initialize it, then fully quit it, including the tra
 
 ```powershell
 $dsh = Join-Path $env:LOCALAPPDATA 'Programs\DeepSeek Harness\resources\runtime\cli\bin\dsh.cmd'
-$package = Join-Path $env:USERPROFILE 'Downloads\dsh-webchat-bridge-plus-1.1.0.tgz'
+$package = Join-Path $env:USERPROFILE 'Downloads\dsh-webchat-bridge-plus-1.3.0.tgz'
 & $dsh plugin --profile desktop add $package
 ```
 
@@ -100,12 +101,12 @@ The installer uses the CLI inside the selected `.app`. No additional Node, Pytho
 
 The plugin is a portable package; copy it to another machine and install it there:
 
-1. Copy `dsh-webchat-bridge-plus-1.1.0.tgz` to the target computer.
+1. Copy `dsh-webchat-bridge-plus-1.3.0.tgz` to the target computer.
 2. On the target, launch the official DSH once to initialize it, then quit completely (including the tray), and install with the same CLI:
 
 ```powershell
 $dsh = Join-Path $env:LOCALAPPDATA 'Programs\DeepSeek Harness\resources\runtime\cli\bin\dsh.cmd'
-& $dsh plugin --profile desktop add '<tgz path>\dsh-webchat-bridge-plus-1.1.0.tgz'
+& $dsh plugin --profile desktop add '<tgz path>\dsh-webchat-bridge-plus-1.3.0.tgz'
 ```
 
 3. Reopen DSH and enter the chat panel.
@@ -116,7 +117,7 @@ The web carrier uses the native browser guest built into DSH Desktop (a real `<w
 ## Usage
 
 1. Select Chat above New Session (Work is on the left, Chat on the right).
-2. Sign in on the embedded official website and expand its sidebar. DSH’s **Web conversations** section mirrors the loaded list automatically. Click a title to open it, search titles, or use **Load more from the webpage**. The **Use the DSH sidebar for web conversations** switch on the plugin detail page’s **Settings** tab is on by default; turning it off hides this web list from the DSH sidebar and keeps DSH’s own projects and work sessions there, while the website keeps its own sidebar.
+2. Sign in on the embedded official website and expand its sidebar. DSH’s **Web conversations** section mirrors the loaded list automatically. Click a title to open it, search titles, or use **Load more from the webpage**. The **Use the DSH sidebar for web conversations** switch on the plugin detail page’s **Settings** tab is on by default; turning it off hides this web list from the DSH sidebar and keeps DSH’s own projects and work sessions there, while the website keeps its own sidebar. **Capture deep-thinking content** on the same tab is off by default; when enabled, capture clicks only recognized thinking-area headers, reads all fragments, and restores each area's original expanded or collapsed state.
 3. Click **Turn into work**, review the captured text, select an existing workspace, and accept the scope and context notices.
 4. Confirm to save the source and create a work session containing the imported history. Enter your next task directly; there is no need to send the history again.
 5. Enable remembering the destination and one-click transfer to import with one click next time. **Review before converting** and **Transfer settings** remain available.
@@ -128,6 +129,7 @@ The Chat / Work control only navigates between surfaces. Your work session and i
 - **The DSH sidebar can show loaded titles and links, refreshing every three seconds.** Turn off **Use the DSH sidebar for web conversations** on the plugin detail page’s **Settings** tab to keep DSH’s own project/session sidebar and stop showing the web list there; the choice is stored in browser-local storage. Collapsed groups and unloaded entries may be missing; the count is the loaded count. List metadata is kept only for this run and message contents are saved only on explicit import or transfer. Sign-out, loading failure, or unsupported markup clears the list with a notice.
 
 - **Capture covers the currently rendered branch and is marked partial.** Unrendered messages in long conversations, other branches, and attachment contents are not automatically retrieved. Review the preview when completeness matters.
+- **Deep-thinking content is not captured by default.** With **Capture deep-thinking content** enabled, the reader only temporarily expands the webpage's thinking area, reads every `.ds-think-content` fragment in order, and restores the original state; with the switch off it clicks no page controls. If a thinking area is detected but the page structure cannot be handled, the review says so explicitly and never fabricates content. Thinking fragments are stored separately from final answers and imported into work sessions as independent disclosures; each assistant message holds at most 64 fragments.
 - Capture supports a verified frontend build. Website changes, active generation, unsent drafts, or changing content stop the transfer with a notice.
 - Complete the first sign-in on the official page. **The login is not saved by default**: tick **Save login** on the plugin detail page's **Settings** tab to start saving; unticking stops saving and clears the saved login immediately. Both directions apply at once, without waiting for a timer. Once enabled, the login is written into a local session snapshot (`~/.dsh/dsh-webchat-bridge-plus/session.json`, plus one `.bak` generation), so it survives DSH restarts. The shell mints a fresh guest partition (`dsh-sidebar-browser-<uuid>`) every run, so the login cannot rely on partition persistence. The snapshot covers the official site (`chat.deepseek.com`) only: capture queries that site, filters by domain, and strips HttpOnly cookies in all three places (capture, snapshot read-back, restore). The host binds the guest's `lease + partition` to the authenticated host session, and save / restore / clear must match that binding; on an old host that cannot verify the host session and partition ownership those operations are refused (web chat still works, only login persistence is off).
 - The plugin does not read or copy login credentials into DSH sessions, model input, or exported files. Web chat mounts the shell's native browser guest (a real `<webview>`: real page rendering, Chinese IME works directly, no frame-stream/input-forwarding overlay). Normal workspace capabilities apply after you select and import into a work session.
@@ -167,7 +169,7 @@ python scripts/pack-macos.py
 
 Source, tests, fixtures, and packaging scripts are kept in the repository. Dependencies, `lib/`, caches, and `dist/` build artifacts are excluded from Git; downloadable packages live in GitHub Releases.
 
-The current release passes **424 个测试 across 27 files**, type checking, lint, and builds. Some tests use synthetic DOM and service doubles, so they do not replace Electron or macOS acceptance testing. See the [release review](./docs/RELEASE-1.0.0.md).
+The current release passes **32 test files / 506 tests**, type checking, lint, and builds. Some tests use synthetic DOM and service doubles; the 1.3.0 deep-thinking capture also received a mouse-driven live check in DSH Desktop on Windows (see [PAGE-CAPTURE](./docs/PAGE-CAPTURE.md) and [HANDOFF](./HANDOFF.md)), which does not replace macOS acceptance testing.
 
 ## License and credits
 

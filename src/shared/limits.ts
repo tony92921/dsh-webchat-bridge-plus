@@ -42,12 +42,14 @@ export const LIMITS = {
   maxMessageIdLength: 128,
   /** Largest accepted length of a message `model` label. */
   maxModelLabelLength: 128,
+  /** Largest accepted number of thinking fragments on one assistant message. */
+  maxReasoningStepsPerMessage: 64,
 } as const
 
 /** Message-count style limits that are compared as integers. */
 export type NumericLimitKey = 'maxMessages' | 'maxTitleLength' | 'maxAttachmentsPerMessage'
   | 'maxAttachmentNameLength' | 'maxSourceUrlLength' | 'maxConversationIdLength'
-  | 'maxMessageIdLength' | 'maxModelLabelLength'
+  | 'maxMessageIdLength' | 'maxModelLabelLength' | 'maxReasoningStepsPerMessage'
 
 /** Byte-count limits, compared against encoded UTF-8 length. */
 export type ByteLimitKey = 'manualInputBytes' | 'archiveFileBytes'

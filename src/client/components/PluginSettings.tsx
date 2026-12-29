@@ -9,6 +9,7 @@ import { useState, useSyncExternalStore, type ReactNode } from 'react'
 import type { PresentedWebCarrier } from '../../adapters/desktop-web-carrier'
 import type { ArchiveError } from '../../shared/errors'
 import type { DshSidebarPreferenceStore } from '../../storage/sidebar-preference'
+import type { CaptureReasoningStore } from '../../storage/capture-reasoning'
 import type { PluginConfigViewProps } from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
 import type { InjectFace, PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
 import { ErrorBanner } from './Notices'
@@ -17,6 +18,7 @@ import { ErrorBanner } from './Notices'
 export interface PluginSettingsFace {
   carrier: PresentedWebCarrier
   sidebarPreference: DshSidebarPreferenceStore
+  captureReasoning: CaptureReasoningStore
 }
 
 /** Props assembled by the plugin manager's bundle configuration slot. */
@@ -30,18 +32,27 @@ export type PluginSettingsProps =
  * @param props - slot-composed props plus the injected carrier and preference store.
  * @returns the settings rows, or null for the summary view.
  */
-export function PluginSettings({ t, view, carrier, sidebarPreference }: PluginSettingsProps): ReactNode {
+export function PluginSettings({ t, view, carrier, sidebarPreference, captureReasoning }: PluginSettingsProps): ReactNode {
   const carrierState = useSyncExternalStore(carrier.subscribe, carrier.getSnapshot, carrier.getSnapshot)
   const useDshSidebar = useSyncExternalStore(
     sidebarPreference.subscribe,
     sidebarPreference.getSnapshot,
     sidebarPreference.getSnapshot,
   )
+  const captureThinking = useSyncExternalStore(
+    captureReasoning.subscribe,
+    captureReasoning.getSnapshot,
+    captureReasoning.getSnapshot,
+  )
   const [error, setError] = useState<ArchiveError | undefined>(undefined)
   if (view !== 'page') return null
 
   const updateSidebarPreference = (enabled: boolean): void => {
     const result = sidebarPreference.setEnabled(enabled)
+    setError(result.ok ? undefined : result.error)
+  }
+  const updateCaptureReasoning = (enabled: boolean): void => {
+    const result = captureReasoning.setEnabled(enabled)
     setError(result.ok ? undefined : result.error)
   }
 
@@ -70,6 +81,18 @@ export function PluginSettings({ t, view, carrier, sidebarPreference }: PluginSe
           <span>{t('web.useDshSidebar')}</span>
         </label>
         <p className="dshcb-plugin-setting-hint">{t('web.useDshSidebarHint')}</p>
+      </div>
+      <div className="dshcb-plugin-setting-group">
+        <label className="dshcb-plugin-setting">
+          <input
+            type="checkbox"
+            data-setting="capture-reasoning"
+            checked={captureThinking}
+            onChange={(event) => { updateCaptureReasoning(event.target.checked) }}
+          />
+          <span>{t('web.captureReasoning')}</span>
+        </label>
+        <p className="dshcb-plugin-setting-hint">{t('web.captureReasoningHint')}</p>
       </div>
       {error === undefined ? null : <ErrorBanner t={t} error={error} />}
     </div>

@@ -4,20 +4,28 @@ import { currentConversationScript } from '../src/adapters/deepseek-page-reader'
 import { captureProgressScript } from '../src/adapters/deepseek-page-reader'
 import { buildWebImport } from '../src/import/build-snapshot'
 import { parseArchiveDocument, serializeArchiveDocument } from '../src/import/export-archive'
-import { validateWebCapture, WEB_CAPTURE_ADAPTER, WEB_CAPTURE_CANCEL_KEY } from '../src/import/web-capture'
+import { fingerprintOf } from '../src/import/fingerprint'
+import { validateSnapshot } from '../src/import/validate-snapshot'
+import { verifyHistoryConsistency } from '../src/import/build-snapshot'
+import {
+  parseWebCapture, validateWebCapture, WEB_CAPTURE_ADAPTER, WEB_CAPTURE_CANCEL_KEY, WEB_CAPTURE_FORMAT,
+} from '../src/import/web-capture'
 import { readFileSync } from 'node:fs'
 import { expectErr, expectOk } from './helpers'
+import type { ChatSnapshot, WebConversationCapture } from '../src/shared/contracts'
 
 const capture = { adapter: WEB_CAPTURE_ADAPTER, url: 'https://chat.deepseek.com/a/synthetic', title: 'Synthetic capture',
   scope: 'rendered-current-branch', completeness: 'partial',
+  reasoning: { status: 'captured' as const, messages: 1, steps: 2 },
   messages: [{ id: 'u1', role: 'user', content: 'Keep the code and whitespace' },
-    { id: 'a1', role: 'assistant', content: '```ts\n  const n = 1\n```\n中文 🦀' }] }
+    { id: 'a1', role: 'assistant', content: '```ts\n  const n = 1\n```\n中文 🦀',
+      reasoningSteps: ['First, inspect the input.', 'Then **write** the answer.'] }] }
 
 describe('web provenance and archive roundtrip', () => {
-  it('roundtrips v2 without promoting partial coverage or changing bytes', async () => {
+  it('roundtrips v3 without promoting partial coverage or changing bytes', async () => {
     const first = expectOk(await buildWebImport(expectOk(validateWebCapture(capture))))
     const second = expectOk(await parseArchiveDocument(serializeArchiveDocument(first.snapshot)))
-    expect(second.snapshot.schemaVersion).toBe(2)
+    expect(second.snapshot.schemaVersion).toBe(3)
     expect(second.snapshot.source.kind).toBe('web-dom')
     expect(second.snapshot.history).toEqual(first.snapshot.history)
     expect(second.snapshot.original).toEqual(first.snapshot.original)
@@ -33,6 +41,54 @@ describe('web provenance and archive roundtrip', () => {
     expectErr(validateWebCapture({ ...capture, completeness: 'full' }), 'INVALID_HISTORY')
     expect(validateWebCapture({ ...capture, url: 'https://example.com' }).ok).toBe(false)
     expect(validateWebCapture({ ...capture, token: 'synthetic' }).ok).toBe(false)
+  })
+  it('keeps legacy v2 archives readable without fabricating a reasoning report', async () => {
+    const legacyCapture: WebConversationCapture = {
+      adapter: WEB_CAPTURE_ADAPTER, url: 'https://chat.deepseek.com/a/synthetic', title: 'Legacy capture',
+      scope: 'rendered-current-branch', completeness: 'partial',
+      messages: [{ id: 'u1', role: 'user', content: 'Question' },
+        { id: 'a1', role: 'assistant', content: 'Answer' }],
+    }
+    const text = JSON.stringify({ format: WEB_CAPTURE_FORMAT, schemaVersion: 1, capture: legacyCapture })
+    const parsed = expectOk(parseWebCapture(text))
+    expect(parsed.reasoning).toBeUndefined()
+    const snapshot: ChatSnapshot = {
+      schemaVersion: 2,
+      archiveId: '11111111-1111-4111-8111-111111111111',
+      fingerprint: expectOk(await fingerprintOf('json', text)),
+      title: 'Legacy capture',
+      importedAt: '2026-10-01T00:00:00.000Z',
+      updatedAt: '2026-10-01T00:00:00.000Z',
+      source: { kind: 'web-dom' as const, url: legacyCapture.url,
+        capture: { adapter: WEB_CAPTURE_ADAPTER, scope: 'rendered-current-branch' as const,
+          capturedAt: '2026-10-01T00:00:00.000Z' } },
+      original: { format: 'json' as const, text },
+      history: { kind: 'messages' as const, completeness: 'partial' as const, messages: legacyCapture.messages },
+    }
+    expect(validateSnapshot(snapshot).ok).toBe(true)
+    expect(verifyHistoryConsistency(snapshot).ok).toBe(true)
+  })
+  it('validates ordered reasoning steps and their capture report', () => {
+    expect(validateWebCapture(capture).ok).toBe(true)
+    expectErr(validateWebCapture({ ...capture, reasoning: { status: 'captured', messages: 0, steps: 0 } }), 'INVALID_HISTORY')
+    expectErr(validateWebCapture({ ...capture, reasoning: { status: 'disabled', messages: 1, steps: 1 } }), 'INVALID_HISTORY')
+    expectErr(validateWebCapture({ ...capture, reasoning: undefined }), 'INVALID_HISTORY')
+    expectErr(validateWebCapture({
+      ...capture,
+      reasoning: { status: 'captured', messages: 1, steps: 1 },
+      messages: [{ id: 'u1', role: 'user', content: 'Question', reasoningSteps: ['Not allowed on user'] }],
+    }), 'INVALID_HISTORY')
+    expectErr(validateWebCapture({
+      ...capture,
+      reasoning: { status: 'captured', messages: 1, steps: 1 },
+      messages: [{ id: 'a1', role: 'assistant', content: 'Answer', reasoningSteps: [] }],
+    }), 'INVALID_HISTORY')
+    expectErr(validateWebCapture({
+      ...capture,
+      reasoning: { status: 'captured', messages: 1, steps: 65 },
+      messages: [{ id: 'a1', role: 'assistant', content: 'Answer',
+        reasoningSteps: Array.from({ length: 65 }, (_, index) => `step ${index}`) }],
+    }), 'INPUT_TOO_LARGE')
   })
 })
 
@@ -53,6 +109,7 @@ class FakeElement {
   clientHeight = 0
   scrollHeight = 0
   scrollTop = 0
+  clickHandler?: () => void
   constructor(tagName = 'DIV') { this.tagName = tagName }
   /** Real elements expose this; the reader uses it to reach a code block's banner cell. */
   get firstElementChild(): FakeElement | null { return this.children[0] ?? null }
@@ -74,6 +131,7 @@ class FakeElement {
     }
   }
   appendChild(node: FakeElement): FakeElement { this.append(node); return node }
+  click(): void { this.clickHandler?.() }
   remove(): void {
     if (this.parentElement !== null) this.parentElement.children = this.parentElement.children.filter(child => child !== this)
     this.parentElement = null
@@ -160,9 +218,11 @@ interface PageFixture { setup: string; document: string; container: string }
  * `HTMLElement` instances, so the reader's `instanceof` checks hold). The
  * scroll container renders a sliding window of messages from `scrollTop`.
  */
-function scrolledPage(messages: Array<{ id: string; role: 'user' | 'assistant'; content: string }>,
+function scrolledPage(messages: Array<{
+  id: string; role: 'user' | 'assistant'; content: string; reasoning?: string[]; expanded?: boolean
+}>,
   windowSize = 4, step = 120, clientHeight = 600): PageFixture {
-  const rows = messages.map(m => `{ id: ${JSON.stringify(m.id)}, role: ${JSON.stringify(m.role)}, content: ${JSON.stringify(m.content)} }`).join(',\n    ')
+  const rows = messages.map(m => `{ id: ${JSON.stringify(m.id)}, role: ${JSON.stringify(m.role)}, content: ${JSON.stringify(m.content)}, reasoning: ${JSON.stringify(m.reasoning ?? null)}, expanded: ${m.expanded === true} }`).join(',\n    ')
   return {
     setup: `(() => {
       const messages = [${rows}];
@@ -203,6 +263,39 @@ function scrolledPage(messages: Array<{ id: string; role: 'user' | 'assistant'; 
             inner.appendChild(span); box.appendChild(inner); row.appendChild(box);
           }
         } else {
+          const steps = Array.isArray(m.reasoning) ? m.reasoning : [];
+          let header = null;
+          let thinkNodes = [];
+          let expanded = m.expanded === true;
+          const renderThink = () => {
+            if (header === null) return;
+            for (const node of thinkNodes) node.remove();
+            thinkNodes = [];
+            if (!expanded) {
+              header.className = '_245c867 _34a54ec';
+              return;
+            }
+            header.className = '_245c867';
+            for (const step of steps) {
+              const think = new HTMLElement('DIV');
+              think.className = 'ds-think-content';
+              think.textContent = step;
+              row.appendChild(think);
+              thinkNodes.push(think);
+            }
+          };
+          if (steps.length > 0) {
+            header = new HTMLElement('DIV');
+            header.className = '_245c867 _34a54ec';
+            header.textContent = '已思考（用时 2 秒）';
+            header.clickHandler = () => {
+              expanded = !expanded;
+              if (globalThis.__thinkClicks) globalThis.__thinkClicks.push(m.id + ':' + (expanded ? 'open' : 'closed'));
+              renderThink();
+            };
+            row.appendChild(header);
+            if (globalThis.__thinkHeaders) globalThis.__thinkHeaders.push({ id: m.id, header });
+          }
           const body = new HTMLElement('DIV'); body.className = 'ds-assistant-message-main-content';
           const marker = '[IMG:';
           const at = m.content.indexOf(marker);
@@ -221,6 +314,7 @@ function scrolledPage(messages: Array<{ id: string; role: 'user' | 'assistant'; 
             body.childNodes = [{ nodeType: 3, textContent: m.content }];
           }
           row.appendChild(body);
+          renderThink();
         }
         wrapper.appendChild(row); container.appendChild(wrapper);
         rows.set(m.id, row);
@@ -242,10 +336,15 @@ function scrolledPage(messages: Array<{ id: string; role: 'user' | 'assistant'; 
   }
 }
 
-function runReader(fixture: PageFixture, maxWalkMs?: number): Promise<unknown> {
-  return vm.runInNewContext(fixture.setup + '\n' + currentConversationScript(false, maxWalkMs), {
+function runReader(
+  fixture: PageFixture,
+  maxWalkMs?: number,
+  captureReasoning = false,
+  extraContext: Record<string, unknown> = {},
+): Promise<unknown> {
+  return vm.runInNewContext(fixture.setup + '\n' + currentConversationScript(false, maxWalkMs, captureReasoning), {
     location: { origin: 'https://chat.deepseek.com', pathname: '/a/test' }, URL, TextEncoder, Node: { TEXT_NODE: 3 },
-    setTimeout, HTMLElement: FakeElement,
+    setTimeout, HTMLElement: FakeElement, ...extraContext,
   })
 }
 
@@ -276,23 +375,26 @@ describe('scrolled virtual-list capture', () => {
     })
 
     it('reports the counts a running reader published', () => {
-      const slot = { canceled: false, collected: 128, seen: 132, blank: 1,
+      const slot = { canceled: false, collected: 128, seen: 132, blank: 1, reasoningSteps: 9,
         step: 64, height: 99000, atBottom: false, elapsedMs: 42300 }
       expect(vm.runInNewContext(captureProgressScript('__probe'), { __probe: slot }))
-        .toEqual({ collected: 128, seen: 132, blank: 1, step: 64, height: 99000, atBottom: false, elapsedMs: 42300 })
+        .toEqual({ collected: 128, seen: 132, blank: 1, reasoningSteps: 9, step: 64, height: 99000,
+          atBottom: false, elapsedMs: 42300 })
     })
 
     it('normalizes a slot written by an older build', () => {
       // A reader from a build before progress reporting publishes only `canceled`;
       // the panel must show zeros rather than `undefined` as a count.
       expect(vm.runInNewContext(captureProgressScript('__probe'), { __probe: { canceled: false } }))
-        .toEqual({ collected: 0, seen: 0, blank: 0, step: 0, height: 0, atBottom: false, elapsedMs: 0 })
+        .toEqual({ collected: 0, seen: 0, blank: 0, reasoningSteps: 0, step: 0, height: 0,
+          atBottom: false, elapsedMs: 0 })
     })
 
     it('never reports a non-numeric count as NaN', () => {
       const slot = { canceled: false, collected: 'nope', seen: null, step: Number.NaN }
       expect(vm.runInNewContext(captureProgressScript('__probe'), { __probe: slot }))
-        .toEqual({ collected: 0, seen: 0, blank: 0, step: 0, height: 0, atBottom: false, elapsedMs: 0 })
+        .toEqual({ collected: 0, seen: 0, blank: 0, reasoningSteps: 0, step: 0, height: 0,
+          atBottom: false, elapsedMs: 0 })
     })
   })
 
@@ -443,6 +545,127 @@ describe('scrolled virtual-list capture', () => {
     const value = (result as { ok: true; value: { messages: Array<{ id: string; role: string; content: string }> } }).value
     expect(value.messages[1]?.content).toContain('sure[图片: chart.png]here it is')
     expect(value.messages[2]?.content).toContain('bare image[图片]end')
+  })
+})
+
+describe('deep-thinking capture', () => {
+  type CapturedMessage = { id: string; role: string; content: string; reasoningSteps?: string[] }
+  type CapturedEnvelope = { reasoning: { status: string; messages: number; steps: number }; messages: CapturedMessage[] }
+  type ThinkHeader = { id: string; header: FakeElement }
+
+  const conversation = [
+    { id: '1', role: 'user' as const, content: 'Question one' },
+    { id: '2', role: 'assistant' as const, content: 'Answer one', reasoning: ['First thought', 'Second thought'] },
+    { id: '3', role: 'user' as const, content: 'Question two' },
+    { id: '4', role: 'assistant' as const, content: 'Answer two', reasoning: ['Already visible thought'], expanded: true },
+    { id: '5', role: 'user' as const, content: 'Question three' },
+    { id: '6', role: 'assistant' as const, content: 'Answer three', reasoning: ['Third thought'] },
+  ]
+
+  it('does not click or read thinking areas when the setting is off', async () => {
+    const clicks: string[] = []
+    const headers: ThinkHeader[] = []
+    const result = await runReader(scrolledPage(conversation), undefined, false, {
+      __thinkClicks: clicks, __thinkHeaders: headers,
+    })
+    const value = (result as { ok: true; value: CapturedEnvelope }).value
+    expect(value.reasoning).toEqual({ status: 'disabled', messages: 0, steps: 0 })
+    expect(value.messages.every(message => message.reasoningSteps === undefined)).toBe(true)
+    expect(clicks).toEqual([])
+    // Collapsed rows stay collapsed and the originally expanded row stays open.
+    expect(headers.find(item => item.id === '2')?.header.classList.contains('_34a54ec')).toBe(true)
+    expect(headers.find(item => item.id === '4')?.header.classList.contains('_34a54ec')).toBe(false)
+    expect(headers.find(item => item.id === '4')?.header.parentElement?.querySelectorAll('.ds-think-content')).toHaveLength(1)
+  })
+
+  it('expands collapsed areas, reads every fragment in order, and restores each row', async () => {
+    const clicks: string[] = []
+    const headers: ThinkHeader[] = []
+    const result = await runReader(scrolledPage(conversation), undefined, true, {
+      __thinkClicks: clicks, __thinkHeaders: headers,
+    })
+    expect((result as { ok: boolean }).ok).toBe(true)
+    const value = (result as { ok: true; value: CapturedEnvelope }).value
+    const byId = new Map(value.messages.map(message => [message.id, message]))
+    expect(byId.get('2')).toMatchObject({
+      content: 'Answer one', reasoningSteps: ['First thought', 'Second thought'],
+    })
+    expect(byId.get('4')).toMatchObject({
+      content: 'Answer two', reasoningSteps: ['Already visible thought'],
+    })
+    expect(byId.get('6')).toMatchObject({ content: 'Answer three', reasoningSteps: ['Third thought'] })
+    for (const message of value.messages) {
+      expect(message.content).not.toContain('thought')
+    }
+    expect(value.reasoning).toEqual({ status: 'captured', messages: 3, steps: 4 })
+    expect(clicks).toEqual(['2:open', '2:closed', '6:open', '6:closed'])
+    const headerById = new Map(headers.map(item => [item.id, item.header]))
+    expect(headerById.get('2')?.classList.contains('_34a54ec')).toBe(true)
+    expect(headerById.get('2')?.parentElement?.querySelectorAll('.ds-think-content')).toHaveLength(0)
+    expect(headerById.get('6')?.classList.contains('_34a54ec')).toBe(true)
+    expect(headerById.get('6')?.parentElement?.querySelectorAll('.ds-think-content')).toHaveLength(0)
+    // A row the reader found expanded is not toggled at all.
+    expect(headerById.get('4')?.classList.contains('_34a54ec')).toBe(false)
+    expect(headerById.get('4')?.parentElement?.querySelectorAll('.ds-think-content')).toHaveLength(1)
+  })
+
+  it('reports a thinking title without a recognized header as unsupported and clicks nothing', async () => {
+    const clicks: string[] = []
+    const fixture: PageFixture = {
+      setup: `(() => {
+        const container = new HTMLElement('DIV');
+        const wrapper = new HTMLElement('DIV'); wrapper.className = '_4f9bf79';
+        const row = new HTMLElement('DIV'); row.className = 'ds-message';
+        row.setAttribute('data-virtual-list-item-key', 'a1');
+        const title = new HTMLElement('DIV'); title.textContent = '已思考（用时 5 秒）';
+        row.appendChild(title);
+        const body = new HTMLElement('DIV'); body.className = 'ds-assistant-message-main-content';
+        body.textContent = 'Final answer';
+        row.appendChild(body);
+        wrapper.appendChild(row); container.appendChild(wrapper);
+        document = {
+          scripts: [{ src: 'https://fe-static.deepseek.com/chat/static/main.6fca03582d.js' }],
+          title: 'Unsupported thinking layout',
+          querySelectorAll: (sel) => sel === '.ds-message' || sel === '[data-virtual-list-item-key]' ? [row]
+            : sel === 'textarea' ? [] : sel === '._52c986b' ? [] : [],
+          querySelector: () => null,
+        };
+      })();`,
+      document: 'document', container: 'globalThis',
+    }
+    const result = await runReader(fixture, undefined, true, { __thinkClicks: clicks })
+    const value = (result as { ok: true; value: CapturedEnvelope }).value
+    expect(value.reasoning).toEqual({ status: 'unsupported', messages: 0, steps: 0 })
+    expect(value.messages).toEqual([{ id: 'a1', role: 'assistant', content: 'Final answer' }])
+    expect(clicks).toEqual([])
+  })
+
+  it('publishes the captured thinking fragment count while the walk is still running', async () => {
+    const fixture = scrolledPage([
+      { id: '1', role: 'user', content: 'Question one' },
+      { id: '2', role: 'assistant', content: 'Answer one', reasoning: ['First thought', 'Second thought'] },
+      { id: '3', role: 'user', content: 'Question two' },
+      { id: '4', role: 'assistant', content: 'Answer two', reasoning: ['Third thought'] },
+    ])
+    const context: Record<string, unknown> = {
+      location: { origin: 'https://chat.deepseek.com', pathname: '/a/test' }, URL, TextEncoder,
+      Node: { TEXT_NODE: 3 }, setTimeout, HTMLElement: FakeElement,
+    }
+    const promise = vm.runInNewContext(
+      fixture.setup + '\n' + currentConversationScript(false, undefined, true), context,
+    )
+    let observed = 0
+    const timer = setInterval(() => {
+      const slot = context[WEB_CAPTURE_CANCEL_KEY] as { reasoningSteps?: number } | undefined
+      if (typeof slot?.reasoningSteps === 'number') observed = Math.max(observed, slot.reasoningSteps)
+    }, 10)
+    try {
+      const result = await promise
+      expect((result as { ok: boolean }).ok).toBe(true)
+      expect(observed).toBe(3)
+    } finally {
+      clearInterval(timer)
+    }
   })
 })
 

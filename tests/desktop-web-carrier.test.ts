@@ -50,6 +50,7 @@ function toggleHintAt(x: number): { width: number; height: number; x: number; y:
 function defaultCapture() {
   return { adapter: WEB_CAPTURE_ADAPTER, url: CHAT, title: 'Synthetic capture',
     scope: 'rendered-current-branch', completeness: 'partial',
+    reasoning: { status: 'disabled', messages: 0, steps: 0 },
     messages: [{ id: 'u1', role: 'user', content: 'Synthetic question' }] }
 }
 
@@ -645,6 +646,29 @@ describe('managed native-guest lifecycle', () => {
     const pending = carrier.captureCurrent!(new AbortController().signal)
     await vi.advanceTimersByTimeAsync(900)
     expect(expectOk(await pending).messages).toEqual(defaultCapture().messages)
+    carrier.dispose()
+  })
+
+  it('passes the deep-thinking opt-in to both page-reader scripts and defaults it off', async () => {
+    const { carrier, host, doc } = fixture()
+    await mountReady(carrier, host, doc, CHAT)
+    const webview = webviewOf(doc)
+    const readerScripts = (): string[] => webview.executeJavaScript.mock.calls
+      .map(call => String(call[0]))
+      .filter(code => code.includes('readRenderedConversation'))
+
+    const plain = carrier.captureCurrent!(new AbortController().signal)
+    await vi.advanceTimersByTimeAsync(900)
+    expectOk(await plain)
+    expect(readerScripts().length).toBeGreaterThan(0)
+    expect(readerScripts().every(code => !code.includes('"captureReasoning":true'))).toBe(true)
+
+    webview.executeJavaScript.mockClear()
+    const thinking = carrier.captureCurrent!(new AbortController().signal, undefined, { captureReasoning: true })
+    await vi.advanceTimersByTimeAsync(900)
+    expectOk(await thinking)
+    expect(readerScripts().length).toBeGreaterThan(0)
+    expect(readerScripts().every(code => code.includes('"captureReasoning":true'))).toBe(true)
     carrier.dispose()
   })
 

@@ -70,6 +70,7 @@ export function MessagesView({ t, messages, page, pageSize, onPage }: MessagesVi
 function MessageRow({ t, message }: { t: Translate; message: ImportedMessage }): ReactNode {
   const role = message.role === 'user' ? t('detail.role.user') : t('detail.role.assistant')
   const attachments = message.attachments ?? []
+  const reasoningSteps = message.reasoningSteps ?? []
   return (
     <article className="dshcb-message">
       <div className="dshcb-message-head">
@@ -78,6 +79,18 @@ function MessageRow({ t, message }: { t: Translate; message: ImportedMessage }):
         {message.createdAt === undefined ? null : <span>{message.createdAt}</span>}
         {message.model === undefined ? null : <span>{t('detail.model')}: {message.model}</span>}
       </div>
+      {reasoningSteps.length === 0 ? null : (
+        <section className="dshcb-reasoning-steps" aria-label={t('detail.reasoning')}>
+          <div className="dshcb-reasoning-heading">{t('detail.reasoning')}</div>
+          {reasoningSteps.map((step, index) => (
+            <details className="dshcb-reasoning" key={`reasoning-${index}`}>
+              <summary>{t('detail.reasoningStep', { index: index + 1 })}</summary>
+              <div className="dshcb-text dshcb-markdown">{renderMarkdown(step)}</div>
+            </details>
+          ))}
+        </section>
+      )}
+      {reasoningSteps.length > 0 ? <div className="dshcb-answer-label">{t('detail.finalAnswer')}</div> : null}
       <div className="dshcb-text dshcb-markdown">{renderMarkdown(message.content)}</div>
       {attachments.length === 0 ? null : (
         <ul className="dshcb-attachments">

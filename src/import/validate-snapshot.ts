@@ -20,6 +20,7 @@ import { type ErrorCode, errCode, ok, type Result } from '../shared/errors'
 import { isLocalId } from '../shared/ids'
 import { LIMITS, codePointLength } from '../shared/limits'
 import { isPlainObject, optionalArray, optionalIsoTimestamp, optionalString } from './guard'
+import { validateReasoningReport } from './reasoning-capture'
 import { validateConversationId, validateSourceUrl } from './source-url'
 
 /** Formats the archive model accepts. */
@@ -33,7 +34,7 @@ const SOURCE_KINDS: ReadonlySet<string> = new Set<SnapshotSource['kind']>([
 const FINGERPRINT = /^[0-9a-f]{64}$/
 
 /**
- * Validate a manual v1 or web-capture v2 `ChatSnapshot`.
+ * Validate a manual v1 or webpage-capture v2/v3 `ChatSnapshot`.
  * @param value - candidate value.
  * @param versionCode - error code for an unsupported `schemaVersion`.
  * @returns the validated snapshot or a precise error.
@@ -42,7 +43,7 @@ export function validateSnapshot(value: unknown, versionCode: ErrorCode = 'ARCHI
   if (!isPlainObject(value)) {
     return errCode('ARCHIVE_CORRUPTED', 'snapshot is not an object')
   }
-  if (value.schemaVersion !== 1 && value.schemaVersion !== 2) {
+  if (value.schemaVersion !== 1 && value.schemaVersion !== 2 && value.schemaVersion !== 3) {
     return errCode(versionCode, 'snapshot schemaVersion is not supported', { path: 'schemaVersion' })
   }
   if (typeof value.archiveId !== 'string' || !isLocalId(value.archiveId)) {
@@ -61,12 +62,15 @@ export function validateSnapshot(value: unknown, versionCode: ErrorCode = 'ARCHI
   if (!source.ok) return source
   const original = validateOriginal(value.original)
   if (!original.ok) return original
-  const history = validateHistory(value.history)
+  const history = validateHistory(value.history, value.schemaVersion >= 3)
   if (!history.ok) return history
-  if ((value.schemaVersion === 2) !== (source.value.kind === 'web-dom')
+  const isWeb = value.schemaVersion === 2 || value.schemaVersion === 3
+  if (isWeb !== (source.value.kind === 'web-dom')
     || (value.schemaVersion === 1 && source.value.capture !== undefined)
-    || (value.schemaVersion === 2 && (history.value.kind !== 'messages'
-      || history.value.completeness !== 'partial' || original.value.format !== 'json'))) {
+    || (isWeb && (history.value.kind !== 'messages'
+      || history.value.completeness !== 'partial' || original.value.format !== 'json'))
+    || (value.schemaVersion === 2 && source.value.capture?.reasoning !== undefined)
+    || (value.schemaVersion === 3 && source.value.capture?.reasoning === undefined)) {
     return errCode('ARCHIVE_CORRUPTED', 'snapshot version and provenance disagree')
   }
 
@@ -134,6 +138,11 @@ function validateSource(value: unknown): Result<SnapshotSource> {
       return errCode('ARCHIVE_CORRUPTED', 'web source metadata is invalid', { path: 'source.capture' })
     }
     source.capture = { adapter: capture.adapter, scope: capture.scope, capturedAt: capture.capturedAt }
+    if (capture.reasoning !== undefined) {
+      const reasoning = validateReasoningReport(capture.reasoning, 'ARCHIVE_CORRUPTED', 'source.capture.reasoning')
+      if (!reasoning.ok) return reasoning
+      source.capture.reasoning = reasoning.value
+    }
   } else if (value.capture !== undefined) return errCode('ARCHIVE_CORRUPTED', 'manual source contains web capture metadata')
   const fileName = optionalString(value.fileName, 'source.fileName')
   if (!fileName.ok) return fileName
@@ -186,7 +195,7 @@ function validateOriginal(value: unknown): Result<ChatSnapshot['original']> {
  * @param value - candidate value.
  * @returns the history or `ARCHIVE_CORRUPTED`.
  */
-function validateHistory(value: unknown): Result<ImportedHistory> {
+function validateHistory(value: unknown, allowReasoningSteps: boolean): Result<ImportedHistory> {
   if (!isPlainObject(value)) {
     return errCode('ARCHIVE_CORRUPTED', 'history is not an object', { path: 'history' })
   }
@@ -223,7 +232,7 @@ function validateHistory(value: unknown): Result<ImportedHistory> {
   const messages: ImportedMessage[] = []
   const seen = new Set<string>()
   for (let index = 0; index < array.value.length; index += 1) {
-    const message = validateMessage(array.value[index], index)
+    const message = validateMessage(array.value[index], index, allowReasoningSteps)
     if (!message.ok) return message
     if (seen.has(message.value.id)) {
       return errCode('ARCHIVE_CORRUPTED', 'message id is duplicated', { path: `history.messages[${index}].id` })
@@ -240,7 +249,7 @@ function validateHistory(value: unknown): Result<ImportedHistory> {
  * @param index - position used for field paths.
  * @returns the message or `ARCHIVE_CORRUPTED`.
  */
-function validateMessage(value: unknown, index: number): Result<ImportedMessage> {
+function validateMessage(value: unknown, index: number, allowReasoningSteps: boolean): Result<ImportedMessage> {
   const path = `history.messages[${index}]`
   if (!isPlainObject(value)) {
     return errCode('ARCHIVE_CORRUPTED', 'message is not an object', { path })
@@ -264,6 +273,37 @@ function validateMessage(value: unknown, index: number): Result<ImportedMessage>
   const attachments = validateAttachments(value.attachments, path)
   if (!attachments.ok) return attachments
   if (attachments.value !== undefined) message.attachments = attachments.value
+  if (value.reasoningSteps !== undefined) {
+    if (!allowReasoningSteps) {
+      return errCode('ARCHIVE_CORRUPTED', 'reasoning steps are not supported in this snapshot version', {
+        path: `${path}.reasoningSteps`,
+      })
+    }
+    if (message.role !== 'assistant') {
+      return errCode('ARCHIVE_CORRUPTED', 'reasoning steps are allowed only on assistant messages', {
+        path: `${path}.reasoningSteps`,
+      })
+    }
+    if (!Array.isArray(value.reasoningSteps) || value.reasoningSteps.length > LIMITS.maxReasoningStepsPerMessage) {
+      return errCode('ARCHIVE_CORRUPTED', 'reasoning step list is invalid', { path: `${path}.reasoningSteps` })
+    }
+    if (value.reasoningSteps.length === 0) {
+      return errCode('ARCHIVE_CORRUPTED', 'reasoning step list must not be empty when present', {
+        path: `${path}.reasoningSteps`,
+      })
+    }
+    const steps: string[] = []
+    for (let stepIndex = 0; stepIndex < value.reasoningSteps.length; stepIndex += 1) {
+      const step = value.reasoningSteps[stepIndex]
+      if (typeof step !== 'string' || step.trim() === '') {
+        return errCode('ARCHIVE_CORRUPTED', 'reasoning step must be a non-empty string', {
+          path: `${path}.reasoningSteps[${stepIndex}]`,
+        })
+      }
+      steps.push(step)
+    }
+    message.reasoningSteps = steps
+  }
   return ok(message)
 }
 

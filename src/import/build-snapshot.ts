@@ -273,7 +273,7 @@ export async function buildImport(input: ManualInput, now: Date = new Date()): P
   return ok({ snapshot, preview: previewOf(snapshot) })
 }
 
-/** Build a schema v2 web archive without changing or migrating existing v1 manual archives. */
+/** Build a schema v3 web archive without changing or migrating existing v1/v2 archives. */
 export async function buildWebImport(capture: WebConversationCapture, now: Date = new Date()): Promise<Result<BuiltImport>> {
   const checked = validateWebCapture(capture)
   if (!checked.ok) return checked
@@ -283,10 +283,11 @@ export async function buildWebImport(capture: WebConversationCapture, now: Date 
   const fingerprint = await fingerprintOf('json', text)
   if (!fingerprint.ok) return fingerprint
   const timestamp = now.toISOString()
-  const snapshot: ChatSnapshot = { schemaVersion: 2, archiveId: newLocalId(), fingerprint: fingerprint.value,
+  const snapshot: ChatSnapshot = { schemaVersion: 3, archiveId: newLocalId(), fingerprint: fingerprint.value,
     title: checked.value.title, importedAt: timestamp, updatedAt: timestamp,
     source: { kind: 'web-dom', url: checked.value.url,
-      capture: { adapter: checked.value.adapter, scope: checked.value.scope, capturedAt: timestamp } },
+      capture: { adapter: checked.value.adapter, scope: checked.value.scope, capturedAt: timestamp,
+        reasoning: checked.value.reasoning } },
     original: { format: 'json', text },
     history: { kind: 'messages', completeness: 'partial', messages: checked.value.messages } }
   return ok({ snapshot, preview: previewOf(snapshot) })
@@ -334,10 +335,17 @@ export async function verifySnapshotFingerprint(snapshot: ChatSnapshot): Promise
  * @returns success when the stored history is reproducible from the original.
  */
 export function verifyHistoryConsistency(snapshot: ChatSnapshot): Result<undefined> {
-  if (snapshot.schemaVersion === 2) {
+  if (snapshot.schemaVersion === 2 || snapshot.schemaVersion === 3) {
     const parsed = parseWebCapture(snapshot.original.text)
     if (!parsed.ok) return parsed
     const capture = parsed.value
+    const storedReasoning = snapshot.source.capture?.reasoning
+    const captureReasoning = capture.reasoning
+    if ((snapshot.schemaVersion === 2 && (storedReasoning !== undefined || captureReasoning !== undefined))
+      || (snapshot.schemaVersion === 3 && (storedReasoning === undefined || captureReasoning === undefined
+        || JSON.stringify(storedReasoning) !== JSON.stringify(captureReasoning)))) {
+      return errCode('ARCHIVE_CORRUPTED', 'web capture reasoning metadata differs from the original text')
+    }
     if (snapshot.source.kind !== 'web-dom' || snapshot.original.format !== 'json'
       || snapshot.source.url !== capture.url || snapshot.source.capture?.adapter !== capture.adapter
       || snapshot.source.capture.scope !== capture.scope || snapshot.history.kind !== 'messages'

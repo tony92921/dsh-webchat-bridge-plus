@@ -13,7 +13,9 @@
 import { useId, type ReactNode } from 'react'
 import type { ChatSnapshot } from '../../shared/contracts'
 import { PAGE_SIZE, type DetailState } from '../state/controller'
-import { completenessText, formatText, formatTimestamp, sourceKindText, type Translate } from '../presentation'
+import {
+  completenessText, formatText, formatTimestamp, reasoningStatusText, sourceKindText, type Translate,
+} from '../presentation'
 import { ErrorBanner } from './Notices'
 import { MessagesView } from './MessagesView'
 
@@ -96,6 +98,12 @@ export function ArchiveDetail(props: ArchiveDetailProps): ReactNode {
             ? t('detail.attachments.none')
             : t('detail.attachments.metadataOnly', { total: attachments, unavailable })}
         </dd>
+        {snapshot.source.kind === 'web-dom' ? (
+          <>
+            <dt>{t('detail.reasoning')}</dt>
+            <dd>{reasoningStatusText(t, snapshot.source.capture?.reasoning)}</dd>
+          </>
+        ) : null}
       </dl>
 
       <div className="dshcb-actions">

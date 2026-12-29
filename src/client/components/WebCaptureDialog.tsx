@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import type { CaptureProgress, PresetChoice } from '../../shared/contracts'
-import type { Translate } from '../presentation'
+import { reasoningStatusText, type Translate } from '../presentation'
 import type { ChatBridgeController, WebCaptureState } from '../state/controller'
 import { Modal } from './Modal'
 import { ErrorBanner } from './Notices'
@@ -39,18 +39,15 @@ export function presetName(t: Translate, preset: PresetChoice): string {
 function CaptureProgressLine({ t, progress }: { t: Translate; progress: CaptureProgress | undefined }): ReactNode {
   if (progress === undefined) return null
   const seconds = Math.round(progress.elapsedMs / 100) / 10
-  // `seen` is 0 when the list keys are not ordinals, which makes the shortfall
-  // unmeasurable; report no gap rather than a wrong one.
-  const missing = progress.seen > 0 ? Math.max(0, progress.seen - progress.collected) : 0
   return (
     <p className="dshcb-card-hint dshcb-capture-progress">
       {t('capture.progress', {
         collected: progress.collected,
+        reasoning: progress.reasoningSteps,
         seen: progress.seen,
         step: progress.step,
         seconds,
       })}
-      {missing > 0 ? ` ${t('capture.progressGap', { missing })}` : ''}
       {progress.atBottom ? ` ${t('capture.progressAtBottom')}` : ''}
     </p>
   )
@@ -142,6 +139,9 @@ export function WebCaptureDialog({ t, controller, capture }: {
       </div>
       <p className="dshcb-card-hint">{snapshot.source.url}</p>
       <ul className="dshcb-warnings"><li>{t('capture.scopeNote')}</li><li>{t('capture.exclusions')}</li></ul>
+      <p className="dshcb-card-hint dshcb-reasoning-notice">
+        {reasoningStatusText(t, capture.source?.reasoning)}
+      </p>
       <label className="dshcb-label" htmlFor="dshcb-capture-workspace">{t('work.chooseWorkspace')}</label>
       <select id="dshcb-capture-workspace" className="dshcb-input" value={capture.workspaceId ?? ''} disabled={saving}
         onChange={event => { controller.chooseWebCaptureWorkspace(event.target.value) }}>
@@ -238,7 +238,15 @@ function CaptureMessages({ t, controller, capture }: {
               <span className="dshcb-preview-role">
                 {message.role === 'user' ? t('detail.role.user') : t('detail.role.assistant')}
               </span>
-              <span className="dshcb-preview-text">{shown?.content ?? message.content}</span>
+              <div className="dshcb-preview-content">
+                <span className="dshcb-preview-text">{shown?.content ?? message.content}</span>
+                {(message.reasoningSteps ?? []).map((step, index) => (
+                  <details className="dshcb-reasoning" key={`reasoning-${index}`}>
+                    <summary>{t('capture.previewReasoning', { index: index + 1 })}</summary>
+                    <div className="dshcb-text">{step}</div>
+                  </details>
+                ))}
+              </div>
               <button
                 type="button"
                 className="dshcb-button"

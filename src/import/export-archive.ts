@@ -32,7 +32,7 @@ import { validateSnapshot } from './validate-snapshot'
 /** The full-archive document wrapper. */
 export interface ArchiveDocument {
   format: typeof ARCHIVE_FORMAT
-  schemaVersion: 1 | 2
+  schemaVersion: 1 | 2 | 3
   snapshot: ChatSnapshot
 }
 
@@ -94,7 +94,7 @@ export async function parseArchiveDocument(text: string, now: Date = new Date())
       path: 'format',
     })
   }
-  if (parsed.schemaVersion !== MANUAL_HISTORY_SCHEMA_VERSION && parsed.schemaVersion !== 2) {
+  if (parsed.schemaVersion !== MANUAL_HISTORY_SCHEMA_VERSION && parsed.schemaVersion !== 2 && parsed.schemaVersion !== 3) {
     return errCode('UNSUPPORTED_VERSION', 'archive document schemaVersion is not supported', {
       path: 'schemaVersion',
     })

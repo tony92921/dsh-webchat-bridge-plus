@@ -1,6 +1,6 @@
 # 数据与接口合同
 
-本文件描述 `dsh-webchat-bridge-plus` `1.0.20` 的现行及兼容历史合同：档案 schema、结果与错误码、限额、摘要规则、导出格式，以及 Port 的输入、结果与释放规则。第 14–24 节按版本记录演进；旧草稿语义只供兼容参考，现行原生历史导入以第 16–24 节为准，网页列表以第 25 节为准。它是**本插件自己定义的业务接口**说明，不是 DSH SDK 文档。手动档案继续使用 v1；网页采集使用新增 v2，见第 14 节。实机验证状态见 INTEGRATION.md。
+本文件描述 `dsh-webchat-bridge-plus` 的现行及兼容历史合同：档案 schema、结果与错误码、限额、摘要规则、导出格式，以及 Port 的输入、结果与释放规则。第 14–24 节按版本记录演进；旧草稿语义只供兼容参考，现行原生历史导入以第 16–24 节为准，网页列表以第 25 节为准。它是**本插件自己定义的业务接口**说明，不是 DSH SDK 文档。手动档案继续使用 v1；网页采集现行使用 v3（仍读取历史 v2），见第 14 节及文末 1.3.0 合同。实机验证状态见 PAGE-CAPTURE.md 与 HANDOFF.md。
 
 对应代码：`src/shared/contracts.ts`、`src/shared/errors.ts`、`src/shared/limits.ts`、`src/import/*`、`src/storage/*`、`src/adapters/*`。
 
@@ -42,6 +42,7 @@ interface ChatSnapshot {
 | `createdAt` | 否 | 来源给出的 ISO 时间；缺失即缺失 |
 | `model` | 否 | 来源标注的模型名，最长 128 字符 |
 | `attachments` | 否 | 最多 64 项元数据 |
+| `reasoningSteps` | 否 | 仅助手消息；按页面顺序保存的深度思考片段，非空数组、每段非空字符串，最多 64 段；不混入 `content` |
 
 `ImportedAttachment`：`name`（必填，≤260 字符）、可选 `mimeType`、可选非负整数 `sizeBytes`、`availability: 'metadata-only' | 'unavailable'`（缺失按 `metadata-only`）。**不读取链接、不保存文件内容**。
 
@@ -102,6 +103,7 @@ interface ArchiveError {
 | `maxConversationIdLength` | 256 | 来源会话 ID |
 | `maxMessageIdLength` | 128 | 消息 ID |
 | `maxModelLabelLength` | 128 | 模型标签 |
+| `maxReasoningStepsPerMessage` | 64 | 单条助手消息的深度思考片段数 |
 
 规则：
 
@@ -180,7 +182,7 @@ interface ArchiveRepository {
 两种导出，含义不同：
 
 1. **原文导出**：内容就是 `original.text`，逐字节一致；扩展名随原始格式（`.json` / `.txt` / `.md`）。
-2. **完整档案导出**：`{ "format": "dsh-webchat-bridge-plus.archive", "schemaVersion": 1 | 2, "snapshot": ChatSnapshot }`，版本必须与 snapshot 一致，受 64 MiB 上限约束。
+2. **完整档案导出**：`{ "format": "dsh-webchat-bridge-plus.archive", "schemaVersion": 1 | 2 | 3, "snapshot": ChatSnapshot }`，版本必须与 snapshot 一致，受 64 MiB 上限约束。
 
 重新导入档案时：
 
@@ -274,14 +276,16 @@ interface ArchiveRepository {
 
 ## 14. 当前网页采集合同（alpha.3）
 
+> 本节的 v2 信封与固定 `{ adapter, scope, capturedAt }` 是历史基线；自 1.3.0 起新采集使用 v3 快照与带 `reasoning` 的 capture schema 2，旧 v1 capture/v2 snapshot 仍可读取。现行字段与规则见文末 **深度思考采集（1.3.0）**。
+
 - `WebCarrierPort.captureCurrent?(signal)` 返回 `Promise<Result<WebConversationCapture>>`。只在用户点击时执行两次读取：第一次在 guest 内把虚拟列表从顶到底**走一遍**（0.5 屏步进 + 底部稳定兜底），第二次是**静态读取**——只读当前已渲染窗口，不滚动，并要求它是第一次结果的一致子集（按消息 ID 逐条比对），以此保留"流式更新导致内容变化"的检测而不再滚第二遍。启动前会等待上一个（可能已被取消的）阅读器清空它在页面全局里的槽位（有界，且与 abort 竞速），避免两次扫描争抢同一个虚拟列表。未接入的 Port 可省略方法，调用方显示 `WEB_CAPTURE_UNAVAILABLE`。
 - 虚拟列表"已挂载但未水合"的行（实测为消息容器内一个空的 240×60 骨架占位 `cc804671 _4037039`，无文字、无图片、无正文）属于渲染中间态，不是结构异常：走查期间跳过它，若整轮再没有任何一步读到过，才记为 `[内容未渲染]`。这样一条网站自己始终没渲染出来的消息既不会让整段会话无法导出，也不会从导出里静默消失；信封仍是 `partial`。同理 `unsupported`（`.md-code-block` 尚未出现 `<pre>`、katex 尚无 tex 源）只以最后一次抓取为准，不再从第一步起污染整轮。
 - 结果字段：`adapter: 'deepseek-dom-2026-10-01'`、真实 `url`（origin + pathname，不携带查询/片段）、可编辑来源标题、`scope: 'rendered-current-branch'`、`completeness: 'partial'`、线性 `messages`。消息 ID 来自观察到的虚拟行 key，缺少 key 时使用本次采集内的本地顺序 ID；均不冒充远端会话 ID。当所有 ID 都是列表序号时按序号排序输出（占位行迟到水合也不会被追加到末尾），否则保留发现顺序。
 - 适配器基于官方公开前端脚本的渲染代码，限定 `main.6fca03582d.js`。网址、版本、角色结构、正文和代码异常时拒绝采集。生成/加载控制、未发送草稿、两次内容差异、导航、关闭和 600 秒超时（滚动通读占主要耗时）都有明确停止路径。 单次走查有独立预算（540 秒，位于外层 600 秒之下）：走不完时报 `WEB_CAPTURE_TIMEOUT` 并带 `budgetMs`/`elapsedMs`；正常走查按窗口是否已换页等待，不再固定休眠 180 毫秒。
 - alpha.3 用户必须在原文预览勾选范围确认，才能保存；alpha.4 增加第 15 节的显式持久快捷选择。核对模式取消前不写数据库、不创建工作会话。保存中按钮禁用，导航离开可能保留已完成写入的本地档案，但晚到完成不强制开启工作窗口。
-- 网页快照写 `ChatSnapshot.schemaVersion: 2`：其余顶层字段与 v1 相同；`source.kind: 'web-dom'`、`source.url` 必需，`source.capture` 必需 `{ adapter, scope, capturedAt }`；不设置 `fileName` 或 `conversationId`。`history` 必须为消息形态、`partial`，`original.format` 必须为 JSON。
-- `original.text` 是固定序列化的 `{ format: 'dsh-webchat-bridge-plus.web-capture', schemaVersion: 1, capture }`。它是采集时的文字快照，不是网站原始 HTML/Markdown，也不含本地时钟；沿用现有 format + 原文摘要算法，使同内容重复读取能去重。规范化消息及来源 URL/adapter/scope 必须与该 JSON 重建结果一致，存储与重导入均核验。
-- v1 手动记录和其原文不迁移、不重写。数据库/store 结构不变，新 reader 接受 v1/v2；完整导出 wrapper 版本与 snapshot 对齐。旧版拒绝 v2 完整导出；降级不应删除显示为不可读的网页记录。网页原文 JSON 用于备份，重新导入使用完整档案 JSON。
+- 历史 v2 网页快照写 `ChatSnapshot.schemaVersion: 2`：其余顶层字段与 v1 相同；`source.kind: 'web-dom'`、`source.url` 必需，`source.capture` 必需 `{ adapter, scope, capturedAt }`；不设置 `fileName` 或 `conversationId`。`history` 必须为消息形态、`partial`，`original.format` 必须为 JSON。现行 v3 见文末合同。
+- v2 的 `original.text` 是固定序列化的 `{ format: 'dsh-webchat-bridge-plus.web-capture', schemaVersion: 1, capture }`；现行 v3 使用 capture schema 2（多 `reasoning` 字段）。它是采集时的文字快照，不是网站原始 HTML/Markdown，也不含本地时钟；沿用现有 format + 原文摘要算法，使同内容重复读取能去重。规范化消息及来源 URL/adapter/scope 必须与该 JSON 重建结果一致，存储与重导入均核验。
+- v1 手动记录和其原文不迁移、不重写。数据库/store 结构不变，新 reader 接受 snapshot v1/v2/v3；完整导出 wrapper 版本与 snapshot 对齐；旧版拒绝 v3 完整导出；降级不应删除显示为不可读的网页记录。网页原文 JSON 用于备份，重新导入使用完整档案 JSON。
 - 先保存来源档案，再复用现有 `prepare/commit`。收据 `importedRange: 'full'` 表示已确认的本地快照全部进入草稿，不能解释为服务端全量历史。工作预览继续显示 partial、容量未估算和附件/隐藏内容缺口。
 - 新错误码：`WEB_CAPTURE_UNAVAILABLE / UNSUPPORTED / EMPTY / BUSY / DRAFT_PRESENT / CHANGED / CANCELED`（均带 `WEB_CAPTURE_` 前缀）。另沿用 `INPUT_TOO_LARGE` 等校验错误。错误不含正文、凭据或原始返回值。
 - 公开脚本依据、范围和未验证项见 PAGE-CAPTURE.md。纯插件代码可构建不等于官方桌面已成功采集。
@@ -605,4 +609,18 @@ interface ArchiveRepository {
 - **保存与恢复都需要明确同意**：客户端 `src/storage/login-consent.ts` 记录读者选择（默认 false）；WebChat 面板提供勾选框。未同意时：guest 不加载存储读取脚本、不发 `session/restore` 请求、`mayPersist()` 拒绝一切快照写入（含定时器、`did-finish-load`、unload beacon）；宿主路由对缺 `consent: true` 的 restore/save 直接拒绝（restore 返回空载荷并带 `login consent required`，save 不写盘并返回 `ok: false`）。同意后保存请求携带 `consent: true` 与 `origin`。
 - 回归测试：`tests/guest-session.test.ts`（16 个）覆盖仅采官方非 HttpOnly Cookie、只写回非 HttpOnly 与官方域名、无同意拒绝、非官方来源拒绝；`tests/desktop-web-carrier.test.ts`（43 个）覆盖默认不读不写、同意后开始保存且带 `consent/origin`。
 
-**模式下拉用中文，且不硬编码在文案里（1.1.7）**：内置模式在 DSH 里**不发布自己的 `name`**（registry 的约定：shipped preset 无 name，显示文案来自 locale 字典），所以第一版下拉框直接显示 `standard` / `chat` / `ptc` 这些英文 id，用户看不懂。修法是给插件字典加五个内置模式 key（`preset.standard` = 标准模式、`preset.chat` = 聊天模式、`preset.ptc` = PTC 模式、`preset.minimal` = 极简模式、`preset.cordis` = 创造模式），中文值**取自 DSH asar 里自带的官方字典**（核对过，不是自己编的），英文值对齐 DSH 英文文案。`presetName()` 用「有无 `name`」区分：内置模式（无 name）走字典、跟随 DSH 当前语言；用户自建模式有自己的 `name`，**任何语言下原样显示、绝不翻译**。未知的无名 id 回退到 id 本身。这样既显示中文，又不依赖去猜 DSH 内部 locale 命名空间名。`tests/capture-preset.test.ts` 断言中英文映射、自定义名不翻译、未知 id 回退。
+
+**深度思考采集（1.3.0）**
+
+- **设置**：插件详情「设置」标签新增第三个勾选框「采集深度思考内容 / Capture deep-thinking content」，**默认关闭**，localStorage key `dsh-webchat-bridge-plus.capture-reasoning.v1`（仅 `'true'` 开启；缺省/其他值关闭）。`createCaptureReasoningStore()` 提供 `getSnapshot()` / `subscribe()` / `setEnabled()`；写入后读回确认，失败时本次运行仍采用新选择并返回 `PLUGIN_SETTINGS_UNAVAILABLE`。`PluginSettings` 与 `ChatBridgeController` 共享同一个 store，每次开始采集时读取当前值。设置页不新增错误码、路由或生产依赖。
+- **Port**：`WebCarrierPort.captureCurrent(signal, onProgress?, options?)` 增加可选 `WebCaptureOptions { captureReasoning?: boolean }`；`currentConversationScript(staticOnly?, maxWalkMs?, captureReasoning?)` 仅在该值为 true 时把 `captureReasoning: true` 写进 guest 参数。`DesktopWebCarrier` 同一选项贯穿第一次走查和第二次静态读取，第二次子集比对同时核对 `reasoningSteps`。
+- **关闭时**：reader 不扫描思考标题、不点击页面、不读取 `.ds-think-content`；捕获信封记录 `reasoning: { status: 'disabled', messages: 0, steps: 0 }`。
+- **实时进度**：`CaptureProgress` 增加 `reasoningSteps`（已读取的思考片段数，关闭时为 0），`captureProgressScript` 对旧 slot 缺省值归一为 0；加载进度行显示「已获取 N 条（其中深度思考 X 条）」，不再显示中间缺口警告。最终的条数核对与未渲染占位规则不变。
+- **开启时**：reader 对每条助手消息识别思考折叠区；仅在折叠态点击思考标题根节点展开，等待（上限约 1.5 秒）并读取全部 `.ds-think-content` 片段（按 DOM 顺序、用现有 Markdown 重建），随后在 `finally` 中再次点击同一标题恢复折叠，并有界等待片段卸载。原本已展开的条目不点击、保持展开。取消或读取失败也先恢复。标题识别使用当前构建的 `._245c867`/折叠态 `._34a54ec` 与渲染标题（`已思考（用时 N 秒）`/英文 `Thought for N second(s)` 等）并回退到结构/可点击祖先；排除 `.ds-assistant-message-main-content` 正文内的同名字样。检测到标题却无可靠点击目标时记为 `unsupported`，不猜测控件。
+- **信封报告**：现行 `WebConversationCapture.reasoning`（新格式必填）为 `{ status: 'captured' | 'partial' | 'none' | 'unsupported' | 'disabled', messages: number, steps: number }`；`captured/partial` 要求计数为正且 `steps >= messages`，其余状态计数为 0。计数描述页面走查时读到的助手消息数与片段数（不因预览删减消息而重写），UI 另有 `legacy` 文案用于缺少报告的历史 v2 档案。
+- **消息模型**：`ImportedMessage.reasoningSteps?: string[]` 仅允许在 `role: 'assistant'` 上出现；非空数组、每段为非空字符串、每消息最多 `LIMITS.maxReasoningStepsPerMessage = 64` 段。标题/正文/片段均保留原样字符串（读取器仅裁掉片段首尾换行），不合并片段、不把思考混进 `content`。整份捕获仍受 5 MiB 输入与 5000 消息限制。
+- **格式与兼容**：现行 web-capture 文档固定序列化为 `{ format: 'dsh-webchat-bridge-plus.web-capture', schemaVersion: 2, capture }`；`WebConversationCapture` 含 `reasoning`；网页快照为 `ChatSnapshot.schemaVersion: 3`，`source.capture` 为 `{ adapter, scope, capturedAt, reasoning }`，`source.kind: 'web-dom'`，历史消息形态 `partial`，original 为 JSON。手动 v1、历史网页 v2（capture schema 1，无 reasoning 字段）继续校验/读取/导出，不迁移重写；v2 若携带 `reasoning` 或 `reasoningSteps` 则拒绝。完整档案 wrapper 接受 `schemaVersion: 1 | 2 | 3`，必须与 snapshot 一致；v3 及 capture schema 2 的 `reasoning` 与 `source.capture.reasoning` 必须一致。手动 history JSON v1 仍严格拒绝 `reasoningSteps`。
+- **指纹与导出**：`original.text` 是含 `reasoning` 和 `reasoningSteps` 的稳定 capture JSON；沿用 `manual-history:v1` + format + original.text 的 SHA-256 规则，所以思考内容变化会改变摘要、相同内容仍去重。完整档案导出/重导入保留思考字段；预览移除消息时 `withoutMessages` 重新序列化并重算摘要/指纹，报告仍描述页面原始读取。原文导出仍为 `original.text` 原样字节。
+- **界面**：`WebCaptureDialog` 显示 5 种状态的明确文案（如关闭时「未开启…本次仅采集最终回答，未读取深度思考」、不支持时「检测到思考区域，但网页结构暂不支持…」），每条消息预览在主回答文本下列出可独立展开的「第 N 段思考」；`MessagesView` 在每条助手消息的最终回答前显示每个 `reasoningSteps` 的独立 `<details>` 折叠项，并区分「深度思考 / 最终回答」；`ArchiveDetail` 增加「深度思考」状态行。旧 v2 档案显示「较早版本未记录」。
+- **原生导入**：`seedFor()` 在同一个 `assistant/message` 中先按顺序写入每个 `{ type: 'reasoning', text }`，最后写入 `{ type: 'text', text: message.content }`（没有思考时仍只有原文本块）；不拆成新的轮次或额外消息。`quotedContext()` 与 `source.snapshot` 自然包含 `reasoningSteps`；请求身份/收据/幂等重试语义、轮次与步骤编号不变。
+- **验证**：`npm run verify` 通过：32 个测试文件 / 506 个用例。真实鼠标验收（2026-12-29，桌面 v1.3.0）：设置页显示三项开关且新开关默认关闭；开启后对真实对话「原厂解释合理性评估」采集到 9 条助手回复中的 12 段思考，预览可按片段展开，保存导入后该会话首条助手回复显示 4 个独立折叠思考项，展开第一项显示原文；关闭后再次采集显示未读取深度思考的提示，预览无思考片段（未保存）。验证后设置已保持关闭；验证留下的 1 个本地档案和 1 个导入工作会话未自动删除。

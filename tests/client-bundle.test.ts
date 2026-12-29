@@ -295,9 +295,12 @@ describe('apply() through public slots', () => {
     expect(settings?.options.key).toBe('dsh-webchat-bridge-plus')
     expect(settings?.options.locale).toBe('dshWebchatBridgePlus')
     expect(typeof settings?.component).toBe('function')
-    const injectSettings = settings?.options.inject as undefined | (() => { carrier: unknown; sidebarPreference: unknown })
+    const injectSettings = settings?.options.inject as undefined | (() => {
+      carrier: unknown; sidebarPreference: unknown; captureReasoning: unknown
+    })
     expect(typeof injectSettings?.().carrier).toBe('object')
     expect(typeof injectSettings?.().sidebarPreference).toBe('object')
+    expect(typeof injectSettings?.().captureReasoning).toBe('object')
   })
 
   it('installs one style tag and removes it on teardown', async () => {

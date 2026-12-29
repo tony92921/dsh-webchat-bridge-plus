@@ -212,9 +212,8 @@ export const PLUGIN_STYLES = `
 .dshcb-preview-row-gone { opacity: 0.55; }
 .dshcb-preview-row-gone .dshcb-preview-text { text-decoration: line-through; }
 .dshcb-preview-role { flex: none; font-weight: 600; color: var(--dsw-alias-label-secondary, #55555e); min-width: 3.5em; }
+.dshcb-preview-content { flex: 1 1 auto; min-width: 0; }
 .dshcb-preview-text {
-  flex: 1 1 auto;
-  min-width: 0;
   overflow: hidden;
   display: -webkit-box;
   -webkit-line-clamp: 2;
@@ -222,6 +221,15 @@ export const PLUGIN_STYLES = `
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+.dshcb-reasoning-steps { margin: 8px 0 10px; padding: 8px 10px; border-radius: 8px; background: var(--dsw-alias-bg-layer-2, #f5f5f8); }
+.dshcb-reasoning-heading, .dshcb-answer-label {
+  font-size: 12px; font-weight: 600; color: var(--dsw-alias-label-secondary, #55555e); margin: 0 0 4px;
+}
+.dshcb-answer-label { margin-top: 10px; }
+.dshcb-reasoning { margin: 4px 0; font-size: 12px; color: var(--dsw-alias-label-secondary, #55555e); }
+.dshcb-reasoning > summary { cursor: pointer; font-weight: 600; outline-offset: 2px; }
+.dshcb-reasoning > .dshcb-text { margin-top: 6px; color: var(--dsw-alias-label-primary, #1b1b1f); }
+.dshcb-reasoning-notice { margin-top: 6px; }
 .dshcb-preview-row .dshcb-button { flex: none; font-size: 11px; padding: 2px 8px; }
 /* Rendered Markdown: prose keeps the pre-wrap rhythm, but blocks own their own
    line breaks, so the block containers reset it to avoid doubled blank lines. */

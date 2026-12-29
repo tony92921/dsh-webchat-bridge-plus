@@ -43,6 +43,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
 import { HISTORY_NAMESPACE, HISTORY_REMOTE, type HistoryRemote } from '../shared/history-rpc'
 import { openArchiveRepository } from '../storage/indexeddb-repository'
 import { createDshSidebarPreferenceStore } from '../storage/sidebar-preference'
+import { createCaptureReasoningStore } from '../storage/capture-reasoning'
 import { createTransferPreferenceStore } from '../storage/transfer-preferences'
 import { migrateLegacyNames } from '../storage/legacy-rename'
 import { ChatBridgePanel, type ChatBridgePanelFace } from './components/ChatBridgePanel'
@@ -78,6 +79,7 @@ export async function apply(ctx: ClientContext): Promise<void> {
 
   const carrier = createDesktopWebCarrier()
   const sidebarPreference = createDshSidebarPreferenceStore()
+  const captureReasoning = createCaptureReasoningStore()
   const translate = ctx.locale.bind(NS)
   // Diagnostics go through the host's own logger so a failure in the sandboxed
   // page leaves a line somewhere findable afterwards. `ctx.logger(name)` returns
@@ -94,6 +96,7 @@ export async function apply(ctx: ClientContext): Promise<void> {
     navigation: createDshNavigationPort(ctx.layout, PANEL_ID),
     webCarrier: carrier,
     transferPreferences: createTransferPreferenceStore(),
+    captureReasoning,
     createWorkImporter: repository => {
       // Host and Client both use the Cordis key `sessions`; this standalone
       // project compiles both faces together, so make this Client boundary explicit.
@@ -135,6 +138,6 @@ export async function apply(ctx: ClientContext): Promise<void> {
     name: 'plugins.bundle.config',
     key: PACKAGE_NAME,
     locale: NS,
-    inject: () => ({ carrier, sidebarPreference }),
+    inject: () => ({ carrier, sidebarPreference, captureReasoning }),
   }, PluginSettings))
 }

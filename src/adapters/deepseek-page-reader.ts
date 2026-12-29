@@ -32,6 +32,11 @@ interface PageOptions {
    */
   maxWalkMs: number
   staticOnly?: boolean
+  /**
+   * Opt-in: expand the page's thinking areas, read their fragments, and put
+   * each area back the way it was. Absent/false keeps the reader click-free.
+   */
+  captureReasoning?: boolean
 }
 
 /**
@@ -69,7 +74,7 @@ export function captureProgressScript(cancelKey: string): string {
     + ' if (slot === undefined || slot === null) return null;'
     + ' const num = (value) => (typeof value === "number" && Number.isFinite(value) ? value : 0);'
     + ' return { collected: num(slot.collected), seen: num(slot.seen), blank: num(slot.blank),'
-    + ' step: num(slot.step), height: num(slot.height),'
+    + ' reasoningSteps: num(slot.reasoningSteps), step: num(slot.step), height: num(slot.height),'
     + ' atBottom: slot.atBottom === true, elapsedMs: num(slot.elapsedMs) } })()'
 }
 
@@ -526,6 +531,109 @@ async function readRenderedConversation(options: PageOptions): Promise<unknown> 
     return { ok: true, id: keyOf(row, index), role: isUser ? 'user' : 'assistant', content }
   }
 
+  /**
+   * Thinking-area helpers. The live page mounts one collapsible area per
+   * assistant reply; when expanded, each THINK fragment is its own
+   * `.ds-think-content` node in document order. The header title is a rendered
+   * language string, while the collapsed-state class is build-specific, so the
+   * finder prefers the measured build hook and falls back to the title plus the
+   * header's empty body slot / clickable ancestor. Nothing outside the header
+   * is ever clicked, and an unrecognized structure only marks the report
+   * unsupported — it never guesses a control to press.
+   */
+  const THINK_TITLE = /^(?:已(?:深度)?思考\s*[（(]\s*用时\s*\d+\s*秒\s*[）)]|正在思考|已停止|Thought for \d+ seconds?|Thinking|Stopped)$/i
+  const compactText = (el: Element): string => (el.textContent ?? '').replace(/\s+/g, ' ').trim()
+  const thinkNodesOf = (row: HTMLElement): HTMLElement[] =>
+    Array.from(row.querySelectorAll<HTMLElement>('.ds-think-content'))
+  const thinkHeaderOf = (row: HTMLElement): { header: HTMLElement | null; detected: boolean } => {
+    const measured = Array.from(row.querySelectorAll<HTMLElement>('._245c867'))
+      .find(el => THINK_TITLE.test(compactText(el)))
+    if (measured !== undefined) return { header: measured, detected: true }
+    const leaves: HTMLElement[] = []
+    for (const el of Array.from(row.querySelectorAll<HTMLElement>('*'))) {
+      // The answer body is never a control: a literal "已思考（用时…）" in the
+      // prose must not be mistaken for the collapsible header.
+      if (el.closest('.ds-assistant-message-main-content') !== null) continue
+      const text = compactText(el)
+      if (!THINK_TITLE.test(text)) continue
+      if (Array.from(el.children).some(child => compactText(child) === text)) continue
+      leaves.push(el)
+    }
+    for (const leaf of leaves) {
+      let pointerCandidate: HTMLElement | null = null
+      let cur: HTMLElement | null = leaf
+      while (cur !== null && cur !== row) {
+        // Current build header root and its empty measuring slot.
+        if (cur.classList.contains('_245c867')
+          || Array.from(cur.children).some(child => child.classList.contains('c99b79f8'))) {
+          return { header: cur, detected: true }
+        }
+        if (typeof getComputedStyle === 'function') {
+          try { if (getComputedStyle(cur).cursor === 'pointer') pointerCandidate = cur } catch { /* keep walking */ }
+        }
+        cur = cur.parentElement
+      }
+      if (pointerCandidate !== null) return { header: pointerCandidate, detected: true }
+    }
+    return { header: null, detected: leaves.length > 0 }
+  }
+  /** Read thinking fragments in DOM order and restore a collapsed area after reading. */
+  const readReasoningForRow = async (row: HTMLElement): Promise<{ steps: string[]; failed: boolean }> => {
+    const readSteps = (): string[] => thinkNodesOf(row)
+      .map(node => read(node).replace(/^\n+|\n+$/g, ''))
+      .filter(text => text.trim() !== '')
+    const mounted = thinkNodesOf(row)
+    if (mounted.length > 0) {
+      const steps = readSteps()
+      return steps.length > 0 ? { steps, failed: false } : { steps: [], failed: true }
+    }
+    const found = thinkHeaderOf(row)
+    const header = found.header
+    if (header === null) return { steps: [], failed: found.detected }
+    const measuredBuild = header.classList.contains('_245c867')
+    // In the measured build the collapsed class is the only reliable state
+    // marker. If a known header is already expanded (no collapsed class), do
+    // not click it: clicking would close the content we were trying to read.
+    if (measuredBuild && !header.classList.contains('_34a54ec')) {
+      for (let i = 0; i < 4; i++) {
+        if (canceled()) return { steps: [], failed: true }
+        // oxlint-disable-next-line no-await-in-loop
+        await sleep(40)
+        const steps = readSteps()
+        if (steps.length > 0) return { steps, failed: false }
+      }
+      return { steps: [], failed: true }
+    }
+    let clicked = false
+    try {
+      if (canceled()) return { steps: [], failed: true }
+      header.click()
+      clicked = true
+      for (let i = 0; i < 30; i++) {
+        if (canceled()) return { steps: [], failed: true }
+        const steps = readSteps()
+        if (steps.length > 0) return { steps, failed: false }
+        // oxlint-disable-next-line no-await-in-loop
+        await sleep(50)
+      }
+      return { steps: [], failed: true }
+    } catch {
+      return { steps: [], failed: true }
+    } finally {
+      // The row stays collapsed exactly as the reader found it, even when a
+      // cancellation or a read failure interrupted the expansion.
+      if (clicked) {
+        try { header.click() } catch { /* row may have been recycled */ }
+        // React commits the state change asynchronously in some hosts. Wait,
+        // bounded, for the fragments to unmount before the walk scrolls away.
+        for (let i = 0; i < 4 && thinkNodesOf(row).length > 0; i++) {
+          // oxlint-disable-next-line no-await-in-loop
+          await sleep(20)
+        }
+      }
+    }
+  }
+
   // The message list is virtualized: only the visible window is in the DOM.
   // Find the scroll container so the whole list can be walked top→bottom.
   let scrollEl: HTMLElement | null = null
@@ -542,7 +650,32 @@ async function readRenderedConversation(options: PageOptions): Promise<unknown> 
   if (rows0.length === 0) return finish(failure('WEB_CAPTURE_EMPTY'))
   if (rows0.length > options.maxMessages) return finish(failure('INPUT_TOO_LARGE'))
 
-  const messages: { id: string; role: 'user' | 'assistant'; content: string }[] = []
+  type CapturedMessage = {
+    id: string
+    role: 'user' | 'assistant'
+    content: string
+    reasoningSteps?: string[]
+  }
+  const messages: CapturedMessage[] = []
+  /** Successful reasoning fragments per message, in DOM order. */
+  const reasoningById = new Map<string, string[]>()
+  /** Messages where a thinking area was detected but could not be read. */
+  const reasoningFailed = new Set<string>()
+  const reasoningChecked = new Set<string>()
+  const reasoningReport = (): { status: string; messages: number; steps: number } => {
+    if (options.captureReasoning !== true) return { status: 'disabled', messages: 0, steps: 0 }
+    let messageCount = 0
+    let stepCount = 0
+    for (const steps of reasoningById.values()) {
+      if (steps.length === 0) continue
+      messageCount += 1
+      stepCount += steps.length
+    }
+    const failed = reasoningFailed.size
+    const status = messageCount === 0 ? (failed === 0 ? 'none' : 'unsupported')
+      : failed === 0 ? 'captured' : 'partial'
+    return { status, messages: messageCount, steps: stepCount }
+  }
   // Builds the final capture envelope from whatever is in `messages`; used by both
   // the scrolled walk and the static-only read so the two paths share one shape.
   /**
@@ -557,7 +690,8 @@ async function readRenderedConversation(options: PageOptions): Promise<unknown> 
   const captureEnvelope = (): unknown => {
     if (messages.length > options.maxMessages) return finish(failure('INPUT_TOO_LARGE'))
     const capture = { adapter: options.adapter, url: location.origin + location.pathname,
-      title: document.title.trim() || 'DeepSeek', scope: 'rendered-current-branch', completeness: 'partial', messages }
+      title: document.title.trim() || 'DeepSeek', scope: 'rendered-current-branch', completeness: 'partial',
+      messages, reasoning: reasoningReport() }
     if (new TextEncoder().encode(JSON.stringify(capture)).byteLength > options.maxBytes - 256) return finish(failure('INPUT_TOO_LARGE'))
     return finish(walkTimedOut
       ? { ok: true, value: capture, probe: `walk-deadline messages=${messages.length} maxWalkMs=${options.maxWalkMs}` }
@@ -565,19 +699,31 @@ async function readRenderedConversation(options: PageOptions): Promise<unknown> 
   }
   if (scrollEl === null) {
     // No virtual list: a single strict pass over every rendered row.
-    for (const [index, row] of rows0.entries()) {
+    for (let index = 0; index < rows0.length; index += 1) {
+      const row = rows0[index]
+      if (row === undefined) continue
       if (canceled()) return finish(failure('WEB_CAPTURE_CANCELED'))
       const parsed = rowContent(row, index)
       if (!parsed.ok) return finish(failure(parsed.code))
       if (unsupported || parsed.content.trim() === '') return finish(failure('WEB_CAPTURE_UNSUPPORTED'))
       if (parsed.content.length > options.maxBytes) return finish(failure('INPUT_TOO_LARGE'))
-      messages.push({ id: parsed.id, role: parsed.role, content: parsed.content })
+      if (parsed.role === 'assistant' && options.captureReasoning === true && !reasoningChecked.has(parsed.id)) {
+        // oxlint-disable-next-line no-await-in-loop
+        const found = await readReasoningForRow(row)
+        reasoningChecked.add(parsed.id)
+        if (found.failed) reasoningFailed.add(parsed.id)
+        else if (found.steps.length > 0) reasoningById.set(parsed.id, found.steps)
+      }
+      const entry: CapturedMessage = { id: parsed.id, role: parsed.role, content: parsed.content }
+      const steps = reasoningById.get(parsed.id)
+      if (steps !== undefined) entry.reasoningSteps = steps
+      messages.push(entry)
     }
   } else {
     // Scrolled path: walk the virtual list so every message renders at least
     // once. Content read while still rendering is skipped this window and
     // overwritten by the second top→bottom pass.
-    const collected = new Map<string, { role: 'user' | 'assistant'; content: string }>()
+    const collected = new Map<string, { role: 'user' | 'assistant'; content: string; reasoningSteps?: string[] }>()
     // Rows the virtual list mounted but never hydrated. Measured on a live
     // conversation: one message that carries an attachment card can stay a bare
     // 240x60 shimmer for the whole walk — the page itself never renders it, so no
@@ -615,12 +761,15 @@ async function readRenderedConversation(options: PageOptions): Promise<unknown> 
       slot.seen = ordinal ? Math.max(highest(collected.keys()), highest(blank.keys())) : 0
       slot.collected = collected.size
       slot.blank = blank.size
+      let reasoningSteps = 0
+      for (const steps of reasoningById.values()) reasoningSteps += steps.length
+      slot.reasoningSteps = reasoningSteps
       slot.step = step
       slot.height = scrollEl === null ? 0 : scrollEl.scrollHeight
       slot.atBottom = atBottom
       slot.elapsedMs = Date.now() - walkStart
     }
-    const grab = (): string | null => {
+    const grab = async (): Promise<string | null> => {
       // A row whose wrapper is present but whose contents are still being built
       // (a `.md-code-block` with no `<pre>` yet, a katex node with no tex source)
       // sets `unsupported` inside `read`. That is the same transient render beat
@@ -628,6 +777,7 @@ async function readRenderedConversation(options: PageOptions): Promise<unknown> 
       // instead of poisoning the whole walk from the first step that saw one.
       unsupported = false
       for (const [index, row] of Array.from(document.querySelectorAll<HTMLElement>('.ds-message')).entries()) {
+        if (canceled()) return null
         if (isUnrenderedRow(row)) {
           blank.set(keyOf(row, index), row.closest('._9663006') !== null ? 'user' : 'assistant')
           continue
@@ -635,7 +785,19 @@ async function readRenderedConversation(options: PageOptions): Promise<unknown> 
         const parsed = rowContent(row, index)
         if (!parsed.ok) return parsed.code
         if (parsed.content.trim() === '') continue
-        collected.set(parsed.id, { role: parsed.role, content: parsed.content })
+        if (parsed.role === 'assistant' && options.captureReasoning === true && !reasoningChecked.has(parsed.id)) {
+          // oxlint-disable-next-line no-await-in-loop
+          const found = await readReasoningForRow(row)
+          reasoningChecked.add(parsed.id)
+          if (found.failed) reasoningFailed.add(parsed.id)
+          else if (found.steps.length > 0) reasoningById.set(parsed.id, found.steps)
+        }
+        const message: { role: 'user' | 'assistant'; content: string; reasoningSteps?: string[] } = {
+          role: parsed.role, content: parsed.content,
+        }
+        const steps = reasoningById.get(parsed.id)
+        if (steps !== undefined) message.reasoningSteps = steps
+        collected.set(parsed.id, message)
         blank.delete(parsed.id)
       }
       return null
@@ -644,7 +806,7 @@ async function readRenderedConversation(options: PageOptions): Promise<unknown> 
     // hydrated after its neighbours would otherwise land at the end of the Map;
     // sort numerically whenever every id is an ordinal, and keep the discovery
     // order for synthetic (non-ordinal) ids the way earlier fixtures expect.
-    const drained = (): Array<[string, { role: 'user' | 'assistant'; content: string }]> => {
+    const drained = (): Array<[string, { role: 'user' | 'assistant'; content: string; reasoningSteps?: string[] }]> => {
       const entries = Array.from(collected)
       return entries.every(([id]) => /^\d+$/.test(id))
         ? entries.toSorted((a, b) => Number(a[0]) - Number(b[0]))
@@ -657,12 +819,15 @@ async function readRenderedConversation(options: PageOptions): Promise<unknown> 
     // desktop-web-carrier), so the comparison still detects a mid-stream change
     // without touching the scroll position again.
     if (options.staticOnly === true) {
-      const bad = grab()
+      const bad = await grab()
+      if (canceled()) return finish(failure('WEB_CAPTURE_CANCELED'))
       if (bad !== null) return finish(failure(bad))
       if (collected.size === 0) return finish(failure('WEB_CAPTURE_EMPTY'))
       for (const [id, message] of drained()) {
         if (message.content.length > options.maxBytes) return finish(failure('INPUT_TOO_LARGE'))
-        messages.push({ id, role: message.role, content: message.content })
+        const entry: CapturedMessage = { id, role: message.role, content: message.content }
+        if (message.reasoningSteps !== undefined) entry.reasoningSteps = message.reasoningSteps
+        messages.push(entry)
       }
       return captureEnvelope()
     }
@@ -693,7 +858,7 @@ async function readRenderedConversation(options: PageOptions): Promise<unknown> 
         if (firstRowKey() !== beforeJump) break
       }
     }
-    let bad = grab(); let exit = done(bad); if (exit !== null) return exit
+    let bad = await grab(); let exit = done(bad); if (exit !== null) return exit
     // Publish once before the first step so the panel shows "0 so far" rather
     // than nothing while the list is still settling.
     let stepCount = 0
@@ -731,7 +896,8 @@ async function readRenderedConversation(options: PageOptions): Promise<unknown> 
       lastTop = scrollEl.scrollTop
       // oxlint-disable-next-line no-await-in-loop
       if (!await settle(before)) return finish(failure('WEB_CAPTURE_CANCELED'))
-      bad = grab(); exit = done(bad); if (exit !== null) return exit
+      // oxlint-disable-next-line no-await-in-loop
+      bad = await grab(); exit = done(bad); if (exit !== null) return exit
       const atBottom = target >= scrollEl.scrollHeight - scrollEl.clientHeight - 5
       stepCount += 1
       publish(stepCount, atBottom)
@@ -752,7 +918,8 @@ async function readRenderedConversation(options: PageOptions): Promise<unknown> 
       scrollEl.scrollTop = scrollEl.scrollHeight
       // oxlint-disable-next-line no-await-in-loop
       if (!await pause(400)) return finish(failure('WEB_CAPTURE_CANCELED'))
-      bad = grab(); exit = done(bad); if (exit !== null) return exit
+      // oxlint-disable-next-line no-await-in-loop
+      bad = await grab(); exit = done(bad); if (exit !== null) return exit
       // The tail hold is still scrolling and collecting, so the panel keeps
       // counting; this loop only runs at the bottom, hence the constant `true`.
       stepCount += 1
@@ -774,7 +941,9 @@ async function readRenderedConversation(options: PageOptions): Promise<unknown> 
     }
     for (const [id, message] of drained()) {
       if (message.content.length > options.maxBytes) return finish(failure('INPUT_TOO_LARGE'))
-      messages.push({ id, role: message.role, content: message.content })
+      const entry: CapturedMessage = { id, role: message.role, content: message.content }
+      if (message.reasoningSteps !== undefined) entry.reasoningSteps = message.reasoningSteps
+      messages.push(entry)
     }
   }
   return captureEnvelope()
@@ -782,8 +951,9 @@ async function readRenderedConversation(options: PageOptions): Promise<unknown> 
 // oxlint-enable unicorn/consistent-function-scoping
 
 /** No user-controlled code is interpolated; all options are plugin-owned constants. */
-export function currentConversationScript(staticOnly = false, maxWalkMs = WALK_BUDGET_MS): string {
+export function currentConversationScript(staticOnly = false, maxWalkMs = WALK_BUDGET_MS, captureReasoning = false): string {
   return '(' + readRenderedConversation.toString() + ')(' + JSON.stringify({ adapter: WEB_CAPTURE_ADAPTER,
     script: 'main.6fca03582d.js', maxMessages: LIMITS.maxMessages, maxBytes: LIMITS.manualInputBytes,
-    cancelKey: WEB_CAPTURE_CANCEL_KEY, maxWalkMs, ...(staticOnly ? { staticOnly: true } : {}) }) + ')'
+    cancelKey: WEB_CAPTURE_CANCEL_KEY, maxWalkMs, ...(staticOnly ? { staticOnly: true } : {}),
+    ...(captureReasoning ? { captureReasoning: true } : {}) }) + ')'
 }

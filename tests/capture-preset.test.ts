@@ -32,6 +32,7 @@ const CAPTURE: WebConversationCapture = {
   title: 'Preset case',
   scope: 'rendered-current-branch',
   completeness: 'partial',
+  reasoning: { status: 'disabled', messages: 0, steps: 0 },
   messages: [
     { id: 'p1', role: 'user', content: 'question one' },
     { id: 'p2', role: 'assistant', content: 'answer one' },

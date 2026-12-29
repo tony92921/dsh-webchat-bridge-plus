@@ -180,9 +180,17 @@ function seedFor(request: HistoryImportRequest, receipt: WorkImportReceipt, iden
         id: randomUUID() as MessageId, role: 'user', content: [{ type: 'text', text: message.content }], source: { kind: 'user' },
       } })
     } else {
+      // Each thought fragment stays a separate native reasoning block, in the
+      // same order as the webpage, before the final answer text. Collapsing them
+      // into one block (or into the answer) would erase step boundaries the DSH
+      // conversation renderer deliberately shows as separate disclosures.
+      const content = [
+        ...(message.reasoningSteps ?? []).map(text => ({ type: 'reasoning' as const, text })),
+        { type: 'text' as const, text: message.content },
+      ]
       emit({ type: 'assistant/message', time, surfaceOp: 'append', data: {
         turn, step, stream: [],
-        message: { role: 'assistant', id: randomUUID() as MessageId, content: [{ type: 'text', text: message.content }],
+        message: { role: 'assistant', id: randomUUID() as MessageId, content,
     source: { kind: 'model', provider: 'dsh-webchat-bridge-plus', model: 'imported-web-chat' } },
       } })
     }

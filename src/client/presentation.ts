@@ -6,7 +6,9 @@
  * @module dsh-webchat-bridge-plus/client/presentation
  */
 
-import type { ArchiveSummary, CapabilityStatus, Completeness, ManualFormat, SourceKind } from '../shared/contracts'
+import type {
+  ArchiveSummary, CapabilityStatus, Completeness, ManualFormat, SourceKind, WebReasoningCapture,
+} from '../shared/contracts'
 import { errCode, type ArchiveError } from '../shared/errors'
 import { codePointLength } from '../shared/limits'
 import { ERROR_KEYS, type DshChatBridgeLocaleKey } from './locales'
@@ -64,6 +66,23 @@ export function warningKeys(keys: readonly string[]): DshChatBridgeLocaleKey[] {
     if (resolved !== undefined) known.push(resolved)
   }
   return known
+}
+
+/**
+ * User-facing description of how a capture handled deep-thinking content.
+ * @param t - namespace translate seat.
+ * @param report - stored capture-level report; absent for older archives.
+ * @returns a complete sentence naming captured counts or the honest gap.
+ */
+export function reasoningStatusText(t: Translate, report: WebReasoningCapture | undefined): string {
+  if (report === undefined) return t('capture.reasoning.legacy')
+  switch (report.status) {
+    case 'captured': return t('capture.reasoning.captured', { messages: report.messages, steps: report.steps })
+    case 'partial': return t('capture.reasoning.partial', { messages: report.messages, steps: report.steps })
+    case 'none': return t('capture.reasoning.none')
+    case 'unsupported': return t('capture.reasoning.unsupported')
+    case 'disabled': return t('capture.reasoning.disabled')
+  }
 }
 
 /**

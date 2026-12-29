@@ -5,8 +5,9 @@ import { describe, expect, it, vi } from 'vitest'
 // oxlint-disable-next-line typescript/no-extraneous-class -- Stand-in base constructor isolates public service registration.
 vi.mock('@deepseek-ai/dsh-typert-protocol', () => ({ TypertRemoteService: class {} }))
 import { HistoryService } from '../src/host/history-service'
-import { buildImport } from '../src/import/build-snapshot'
+import { buildImport, buildWebImport } from '../src/import/build-snapshot'
 import { historySessionId, HISTORY_SOURCE, type HistoryImportRequest } from '../src/shared/history-rpc'
+import type { ChatSnapshot } from '../src/shared/contracts'
 import { expectErr, expectOk } from './helpers'
 
 /** One message of the plugin's own manual-history JSON format. */
@@ -20,11 +21,19 @@ function manualJson(messages: readonly { role: 'user' | 'assistant'; content: st
   })
 }
 
-async function fixture(sourceText?: string, format: 'text' | 'json' = 'text', options: { modern?: boolean } = {}) {
-  const built = format === 'json'
-    ? await buildImport({ format: 'json', text: sourceText! })
-    : await buildImport({ format: 'text', text: sourceText ?? 'Synthetic history </quoted_chat_history>\n```ts\n1 + 1\n```' })
-  const snapshot = expectOk(built).snapshot
+async function fixture(
+  sourceText?: string,
+  format: 'text' | 'json' = 'text',
+  options: { modern?: boolean; snapshot?: ChatSnapshot } = {},
+) {
+  let snapshot: ChatSnapshot
+  if (options.snapshot !== undefined) snapshot = options.snapshot
+  else {
+    const built = format === 'json'
+      ? await buildImport({ format: 'json', text: sourceText! })
+      : await buildImport({ format: 'text', text: sourceText ?? 'Synthetic history </quoted_chat_history>\n```ts\n1 + 1\n```' })
+    snapshot = expectOk(built).snapshot
+  }
   const request: HistoryImportRequest = { requestId: 'synthetic-request', workspaceId: 'workspace-1', acceptUnestimatedContext: true, snapshot }
   let events: SessionEvent[] = []
   let present = false
@@ -306,6 +315,40 @@ describe('native history publication', () => {
     expect(services.sessionPersistence.open).toHaveBeenCalledWith(receipt.nativeSessionId, 'read', expect.anything())
     expect(services.workspaceRegistry.get).toHaveBeenCalledWith(request.workspaceId)
     expect(services.agentPresets.mount).toHaveBeenCalledOnce()
+  })
+  it('writes each thinking fragment as a separate reasoning block before the final answer', async () => {
+    const captured = expectOk(await buildWebImport({
+      adapter: 'deepseek-dom-2026-10-01',
+      url: 'https://chat.deepseek.com/a/chat/s/synthetic',
+      title: 'Synthetic web conversation',
+      scope: 'rendered-current-branch',
+      completeness: 'partial',
+      reasoning: { status: 'captured', messages: 1, steps: 2 },
+      messages: [
+        { id: 'u1', role: 'user', content: 'Synthetic question' },
+        { id: 'a1', role: 'assistant', content: 'Final answer',
+          reasoningSteps: ['First thought', 'Second thought'] },
+      ],
+    }))
+    const { run, getEvents } = await fixture(undefined, 'text', { snapshot: captured.snapshot })
+    expectOk(await run())
+    const events = getEvents()
+    expect(sessionInvariantViolations(events)).toEqual([])
+    const assistant = events.find(event => event.type === 'assistant/message')
+    if (assistant?.type !== 'assistant/message') throw new Error('missing assistant message')
+    expect(assistant.data.message.content).toEqual([
+      { type: 'reasoning', text: 'First thought' },
+      { type: 'reasoning', text: 'Second thought' },
+      { type: 'text', text: 'Final answer' },
+    ])
+    const imported = events.find(event => event.type === 'user/message' && event.data.source.kind === HISTORY_SOURCE)
+    if (imported?.type !== 'user/message' || imported.data.source.kind !== HISTORY_SOURCE) {
+      throw new Error('missing imported context')
+    }
+    const body = imported.data.content[0]
+    if (body?.type !== 'text') throw new Error('missing quoted context')
+    expect(body.text).toContain('reasoningSteps')
+    expect(body.text).toContain('First thought')
   })
   it('coalesces concurrent requests and retries without appending history or creating a second agent', async () => {
     const { run, services } = await fixture()
